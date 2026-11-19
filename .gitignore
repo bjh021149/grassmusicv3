@@ -2,6 +2,7 @@
 node_modules/
 dist/
 build/
+/.svelte-kit
 
 # Rust / Tauri build artifacts (target kept outside repo too)
 target/

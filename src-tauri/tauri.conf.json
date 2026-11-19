@@ -63,7 +63,7 @@
     "security": {
       "csp": {
         "default-src": "'self' http://localhost https://localhost ipc: tauri:",
-        "img-src": "'self' asset: http://asset.localhost https://asset.localhost blob: data: https://*.mzstatic.com https://*.dzcdn.net https://coverartarchive.org https://archive.org https://*.archive.org http://127.0.0.1:* http://192.168.*:* data: blob:",
+        "img-src": "'self' asset: http://asset.localhost https://asset.localhost blob: data: https://*.mzstatic.com https://*.dzcdn.net https://coverartarchive.org https://archive.org https://*.archive.org https://*.music.126.net http://*.music.126.net http://127.0.0.1:* http://192.168.*:* data: blob:",
         "connect-src": "'self' ipc: tauri: http://ipc.localhost https://ipc.localhost http://localhost https://localhost http://127.0.0.1:* http://192.168.*:*"
       },
       "assetProtocol": {

@@ -73,9 +73,9 @@ const ordre = $derived.by((): Section[] => {
   const choisi = (Array.isArray(lu) ? lu : []).filter((s): s is Section => TOUTES.includes(s as Section));
   return [...new Set([...choisi, ...TOUTES])];
 });
-const visible = (s: Section) => s === 'playlists' ? montrerPlaylists : s === 'online' ? podcastsActifs || radiosActives : libraryId != null;
+const visible = (s: Section) => s === 'playlists' ? montrerPlaylists : s === 'online' ? true : libraryId != null;
 const sections = $derived(ordre.filter(visible));
-const sectionTitle = (s: Section) => s === 'playlists' ? $t('nav.playlists') : s === 'online' ? $t('podcasts.kicker') : $t('sidebar.pinned');
+const sectionTitle = (s: Section) => s === 'playlists' ? $t('nav.playlists') : s === 'online' ? $t('online.kicker') : $t('sidebar.pinned');
 const epinglees = $derived($playlistStore.playlists.filter((p) => p.pinned && !p.is_mix));
 
 /** Lignes de la section Playlists : `playlist:<id>`, `liked`, `recent`, dans l'ordre choisi. */
@@ -250,8 +250,19 @@ onMount(() => {
 
 {#snippet secOnline()}
       {#if !replie}
-        <SidebarTitle titre={$t('podcasts.kicker')} aide={$t('podcasts.kicker')} onclick={() => nav(podcastsActifs ? '/podcasts' : '/radios')} />
+        <SidebarTitle titre={$t('online.kicker')} aide={$t('online.subtitle')} onclick={() => nav('/online')} />
       {/if}
+      <SidebarRow
+        titre={$t('online.title')}
+        sousTitre={$t('online.subtitle')}
+        {replie}
+        actif={pathname === '/online'}
+        onclick={() => nav('/online')}
+      >
+        {#snippet vignette()}
+          <SidebarThumbnail couvertures={[]} couleur="#0ea5e9" icone="material-symbols:cloud-sync-rounded" />
+        {/snippet}
+      </SidebarRow>
       {#if podcastsActifs}
       <SidebarRow
         titre={$t('podcasts.title')}

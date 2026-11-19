@@ -82,7 +82,7 @@ GM_CONFIG_PATH   # 指定另一个配置文件路径
 ## 前端调用
 
 ```ts
-import { musicApi } from '$lib/services/musicapi';
+import { musicApi } from '#lib/services/musicapi';
 
 await musicApi.status();                       // 探活三个后端
 const r = await musicApi.search('周杰伦', 1);   // 网易云搜索
