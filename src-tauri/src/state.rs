@@ -252,8 +252,8 @@ mod tests {
     #[test]
     fn the_url_gives_the_file() {
         assert_eq!(
-            base_path(r"sqlite:C:\Users\d\AppData\rustmusic.db?mode=rwc").as_deref(),
-            Some(r"C:\Users\d\AppData\rustmusic.db")
+            base_path(r"sqlite:C:\Users\d\AppData\grassmusic.db?mode=rwc").as_deref(),
+            Some(r"C:\Users\d\AppData\grassmusic.db")
         );
         assert_eq!(base_path("sqlite:/home/d/m.db").as_deref(), Some("/home/d/m.db"));
         assert_eq!(base_path("sqlite::memory:"), None);

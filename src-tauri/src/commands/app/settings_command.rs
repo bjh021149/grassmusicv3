@@ -49,8 +49,8 @@ pub async fn reset_application(
     // Supprimer le fichier DB
     let mut db_dir = dirs::data_dir()
         .ok_or_else(|| "Failed to resolve data directory".to_string())?;
-    db_dir.push("com.larevuegeek.rustmusic");
-    let db_path = db_dir.join("rustmusic.db");
+    db_dir.push("com.grassmusic.player");
+    let db_path = db_dir.join("grassmusic.db");
 
     if db_path.exists() {
         std::fs::remove_file(&db_path)
@@ -58,8 +58,8 @@ pub async fn reset_application(
     }
 
     // Supprimer aussi les fichiers WAL/SHM de SQLite
-    let wal_path = db_dir.join("rustmusic.db-wal");
-    let shm_path = db_dir.join("rustmusic.db-shm");
+    let wal_path = db_dir.join("grassmusic.db-wal");
+    let shm_path = db_dir.join("grassmusic.db-shm");
     let _ = std::fs::remove_file(&wal_path);
     let _ = std::fs::remove_file(&shm_path);
 

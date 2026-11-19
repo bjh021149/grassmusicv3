@@ -44,7 +44,7 @@ fn rotate_log(path: &std::path::Path) {
 
 fn init_logger() {
     let mut log_dir = dirs::data_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    log_dir.push("com.larevuegeek.rustmusic");
+    log_dir.push("com.grassmusic.player");
     log_dir.push("logs");
     fs::create_dir_all(&log_dir).ok();
 
@@ -437,7 +437,7 @@ pub async fn run() {
     // `RustMusic /play` : gardé jusqu'à ce que l'interface soit prête.
     crate::core::launch_args::remember_startup();
 
-    let database_url: String = get_database_url("com.larevuegeek.rustmusic", "rustmusic.db".into());
+    let database_url: String = get_database_url("com.grassmusic.player", "grassmusic.db".into());
     log::info!("SQLite DB = {}", database_url);
 
     // Pas d'`expect` : c'est le seul point de démarrage qui échoue pour une

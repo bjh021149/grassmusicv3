@@ -21,7 +21,7 @@ pub fn is_remote(path: &Path) -> bool {
 /// Dossier du cache des morceaux distants.
 pub fn cache_dir() -> PathBuf {
     let mut dir = dirs::data_dir().unwrap_or_default();
-    dir.push("com.larevuegeek.rustmusic");
+    dir.push("com.grassmusic.player");
     dir.push("servers-cache");
     dir
 }
@@ -29,7 +29,7 @@ pub fn cache_dir() -> PathBuf {
 /// Dossier des morceaux gardés hors ligne : jamais vidé par la limite du cache.
 pub fn offline_dir() -> PathBuf {
     let mut dir = dirs::data_dir().unwrap_or_default();
-    dir.push("com.larevuegeek.rustmusic");
+    dir.push("com.grassmusic.player");
     dir.push("servers-offline");
     dir
 }

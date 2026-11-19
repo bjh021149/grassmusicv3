@@ -250,7 +250,7 @@ fn apply_profile(card: &Card, profile: &str) -> Result<(), String> {
 }
 
 fn marker_path() -> Option<PathBuf> {
-    Some(dirs::data_dir()?.join("com.larevuegeek.rustmusic").join("profils_pipewire_a_retablir"))
+    Some(dirs::data_dir()?.join("com.grassmusic.player").join("profils_pipewire_a_retablir"))
 }
 
 fn marker_lines() -> Vec<String> {

@@ -32,7 +32,7 @@ const BLURRED_SIZE: u32 = 64;
 pub fn blurred_cover(source: &str, saturation: f32, flou: f32) -> Result<PathBuf, String> {
     let dossier = dirs::data_dir()
         .ok_or("dossier de données introuvable")?
-        .join("com.larevuegeek.rustmusic")
+        .join("com.grassmusic.player")
         .join("covers")
         .join("flou");
     let cle = format!("{:x}", md5::compute(format!("{source}|{saturation:.2}|{flou:.2}")));

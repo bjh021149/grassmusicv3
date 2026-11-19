@@ -9,7 +9,7 @@ const SIZE: u32 = 512;
 
 pub fn avatars_dir() -> PathBuf {
     let mut dir = dirs::data_dir().unwrap_or_default();
-    dir.push("com.larevuegeek.rustmusic");
+    dir.push("com.grassmusic.player");
     dir.push("avatars");
     dir
 }

@@ -33,7 +33,7 @@ static WEB_PROCESS_CRASHED: AtomicBool = AtomicBool::new(false);
 
 fn sentinel_path() -> PathBuf {
     let mut p = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-    p.push("com.larevuegeek.rustmusic");
+    p.push("com.grassmusic.player");
     p.push("gpu_boot_attempt");
     p
 }

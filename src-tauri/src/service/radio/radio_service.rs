@@ -34,7 +34,7 @@ pub fn ensure_enabled() -> Result<(), String> {
 /// Logos : `covers/radios/<md5 de l'adresse>.png`, partagés entre profils et annuaire.
 fn logos_dir() -> PathBuf {
     let mut dir = dirs::data_dir().unwrap_or_default();
-    dir.push("com.larevuegeek.rustmusic");
+    dir.push("com.grassmusic.player");
     dir.push("covers");
     dir.push("radios");
     dir

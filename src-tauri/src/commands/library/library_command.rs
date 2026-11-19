@@ -1087,7 +1087,7 @@ pub async fn get_similar_artists(
 
 pub(crate) fn portraits_dir() -> PathBuf {
     let mut dossier = dirs::data_dir().unwrap_or_default();
-    dossier.push("com.larevuegeek.rustmusic");
+    dossier.push("com.grassmusic.player");
     dossier.push("covers");
     dossier.push("artists");
     dossier
@@ -1289,7 +1289,7 @@ pub async fn set_album_cover(
         .map_err(|e| format!("Failed to read image: {}", e))?;
 
     let mut covers_dir = dirs::data_dir().unwrap_or_default();
-    covers_dir.push("com.larevuegeek.rustmusic");
+    covers_dir.push("com.grassmusic.player");
     covers_dir.push("covers");
 
     let saved_path = crate::helper::library::thumbnail_helper::thumbnail_saver(&covers_dir, &image_data, false)
@@ -1373,7 +1373,7 @@ pub async fn apply_deezer_cover(
         .map_err(|e| format!("Read error: {}", e))?;
 
     let mut covers_dir = dirs::data_dir().unwrap_or_default();
-    covers_dir.push("com.larevuegeek.rustmusic");
+    covers_dir.push("com.grassmusic.player");
     covers_dir.push("covers");
 
     let saved_path = crate::helper::library::thumbnail_helper::thumbnail_saver(&covers_dir, &bytes.to_vec(), false)
@@ -1388,7 +1388,7 @@ pub async fn apply_deezer_cover(
 
 fn covers_root() -> PathBuf {
     let mut dossier = dirs::data_dir().unwrap_or_default();
-    dossier.push("com.larevuegeek.rustmusic");
+    dossier.push("com.grassmusic.player");
     dossier.push("covers");
     dossier
 }

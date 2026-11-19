@@ -30,7 +30,7 @@ const MAX_BLOCKS: usize = 48;
 /// Dossier des épisodes téléchargés.
 pub fn episodes_dir() -> PathBuf {
     let mut dir = dirs::data_dir().unwrap_or_default();
-    dir.push("com.larevuegeek.rustmusic");
+    dir.push("com.grassmusic.player");
     dir.push("podcasts");
     dir
 }
