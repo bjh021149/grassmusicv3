@@ -1,0 +1,4 @@
+# sqlx migration checksums are byte-exact (SHA-384) — never let git
+# rewrite line endings, or a checkout will invalidate applied migrations
+# ("migration was modified since it was applied").
+src-tauri/SQL/*.sql text eol=lf
