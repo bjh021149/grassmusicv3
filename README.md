@@ -95,9 +95,15 @@ await musicApi.versionWrite({ versions: [{ media_id: mid, path: '/音乐/周杰�
 npm install && npm run build
 
 # 后端（构建产物在仓库外：C:/Users/bjh02/AppData/Local/Temp/grassmusic-target）
-cd src-tauri && cargo check --lib
+# 注意：本机无 NASM，必须设 AWS_LC_SYS_NO_ASM=1，否则 aws-lc-sys(AirPlay 用) 编译卡死
+cd src-tauri
+set AWS_LC_SYS_NO_ASM=1        # PowerShell: $env:AWS_LC_SYS_NO_ASM=1
+cargo check --lib
+cargo test --lib musicapi
 npm run tauri dev
 ```
 
 > 构建中间产物统一放在仓库外的临时目录（见 `.cargo/config.toml`），
 > 验证后按需删除 `C:/Users/bjh02/AppData/Local/Temp/grassmusic-target` 即可，不会污染本仓库。
+> 若 `rustc`/`cl.exe` CPU 长时间为 0，多为杀软锁文件导致的瞬断，重跑即可；
+> 需要限制并行数用环境变量 `CARGO_BUILD_JOBS=2`（不要把 `-j2` 放在 `--` 之后，那会传给测试程序）。
