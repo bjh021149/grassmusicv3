@@ -371,8 +371,16 @@ export const settingsStore = {
         void settingsStore.set('language', neuve ? systemLanguage() : 'fr');
       }
 
-      const finalTheme = get(settingsWriter).theme;
-      applyThemeMode((finalTheme as ThemeMode) ?? 'auto');
+      // 配色只保留明暗两档：旧的“跟随系统”按当前系统偏好落定为具体主题，
+      // 之后不再随系统变化（设置页只提供浅色/深色）。
+      const storedTheme = get(settingsWriter).theme;
+      const finalTheme: ThemeMode =
+        storedTheme === 'light' || storedTheme === 'dark'
+          ? storedTheme
+          : window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light';
+      applyThemeMode(finalTheme);
       applyContrastMode((get(settingsWriter).contrast as ContrastMode) ?? 'normal');
       applyFavoritesMode(get(settingsWriter).show_favorites !== 'false');
       void applyVisualEffects(get(settingsWriter).visual_effects);

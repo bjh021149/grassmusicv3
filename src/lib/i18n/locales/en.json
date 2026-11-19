@@ -319,6 +319,7 @@
     "name_placeholder": "Enter a name…"
   },
   "settings": {
+    "shortcut_decode": "Show decoding details",
     "title": "Settings",
     "general": "General",
     "language": "Interface language",
@@ -3019,5 +3020,22 @@
     "play_preview": "Play preview",
     "pause": "Pause",
     "preview_seek": "Seek preview"
+  },
+  "now_playing": {
+    "kicker": "NOW PLAYING",
+    "expand": "Open full player"
+  },
+  "decode": {
+    "title": "Audio decoding",
+    "format": "Audio format",
+    "decoding": "Decoding",
+    "output_device": "Output device",
+    "backend": "Audio backend",
+    "path": "File path",
+    "copy": "Copy path",
+    "copied": "Copied",
+    "no_track": "Nothing playing",
+    "passthrough": "Passthrough (no conversion)",
+    "hint": "Press the shortcut again or Esc to close."
   }
 }

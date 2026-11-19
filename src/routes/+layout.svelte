@@ -55,6 +55,9 @@ import { resolveShortcuts, eventToBinding, findAction, type ShortcutAction } fro
 import { applyAccent } from "#lib/helper/theme/accent";
 import SleepTimerButton from "#lib/components/player/SleepTimerButton.svelte";
 import WhatsNewButton from "#lib/components/whatsnew/WhatsNewButton.svelte";
+import NowPlayingFull from "#lib/components/player/NowPlayingFull.svelte";
+import DecodeInfoPanel from "#lib/components/player/DecodeInfoPanel.svelte";
+import { nowPlayingOpen, decodePanelOpen, toggleDecodePanel, closeOverlays } from "#lib/stores/ui/nowPlaying.store";
 import { showWhatsNewIfDue } from "#lib/actions/whatsNew/WhatsNewAction";
 import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
 import { serverStore } from "#lib/stores/mediaServer/mediaServer.store";
@@ -239,9 +242,16 @@ const shortcutHandlers: Record<ShortcutAction, () => void> = {
   mute: () => { invoke('mute').then(loadVolume); },
   search: () => (document.querySelector('input[type="search"]') as HTMLInputElement | null)?.focus(),
   toggleMini: () => { void toggleMiniPlayer(); },
+  showPipeline: () => { if (!get(miniPlayerActive)) toggleDecodePanel(); },
 };
 
 function handleKeydown(e: KeyboardEvent) {
+  // Échap ferme les calques (grand lecteur, détail du décodage).
+  if (e.key === "Escape" && (get(nowPlayingOpen) || get(decodePanelOpen))) {
+    e.preventDefault();
+    closeOverlays();
+    return;
+  }
   // Ignorer si on est dans un champ, ou sur une glissière qui gère ses flèches
   const target = e.target as HTMLElement;
   const tag = target?.tagName;
@@ -375,5 +385,9 @@ function handleKeydown(e: KeyboardEvent) {
        rester utilisable pendant ce temps. -->
   <BatchPanel />
   <ProfilSelectorPopin />
+
+  <!-- Calques du lecteur : grand lecteur (mini barre dépliée) et détail du décodage. -->
+  {#if $nowPlayingOpen}<NowPlayingFull />{/if}
+  {#if $decodePanelOpen}<DecodeInfoPanel />{/if}
 </main>
 {/if}

@@ -30,6 +30,7 @@ import { detectOS } from "#lib/helper/tools/osDetection";
 import { audioDevicesStore } from "#lib/stores/audio/audioDevices.store";
 import { networkIcon, networkPlayerStore } from "#lib/stores/audio/networkPlayer.store";
 import NetworkMenu from "#lib/components/player/NetworkMenu.svelte";
+import { openNowPlaying } from "#lib/stores/ui/nowPlaying.store";
 import { describeOutput } from "#lib/helper/audio/deviceLabel";
 import { TEINTE, CHAINE, fallbackMessage, readableRate } from "#lib/helper/audio/audioChain";
 import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
@@ -206,7 +207,7 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
     >
       <div class="flex items-center gap-4 min-w-0">
         {#if hasTrack}
-          <div class="relative shrink-0">
+          <div class="relative shrink-0 group/cover">
             <div class="lecteur-pochette w-19 h-19 rounded-xl overflow-hidden">
               <ImgZoom src={coverSrc} />
             </div>
@@ -214,6 +215,16 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
             {#if isPlaying}
               <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#141816]"></span>
             {/if}
+            <!-- 展开全屏大播放（封面本体仍可点击放大）。 -->
+            <button
+              type="button"
+              class="absolute top-1 right-1 w-6 h-6 rounded-md flex items-center justify-center bg-black/55 text-white opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+              title={$t("now_playing.expand")}
+              aria-label={$t("now_playing.expand")}
+              onclick={openNowPlaying}
+            >
+              <Icon icon="material-symbols-light:open-in-full-rounded" width="14" />
+            </button>
           </div>
           <div class="min-w-0 flex flex-col gap-0.75 leading-tight">
             {@render info(trackTitle, "text-[17px] font-bold tracking-[-0.01em] text-(--lc-tx)", trackLink(lieu))}

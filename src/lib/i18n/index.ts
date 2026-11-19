@@ -29,7 +29,15 @@ function mergeWithFallback(base: Translations, patch: Translations): Translation
 
 const zhFull = mergeWithFallback(en, zh);
 
-const locales: Record<string, Translations> = { fr, en, es, de, it, zh: zhFull };
+// 所有语言都以英文为兜底：新增的键在尚未翻译的语言里回退英文，绝不显示裸 key。
+const locales: Record<string, Translations> = {
+  fr: mergeWithFallback(en, fr),
+  en,
+  es: mergeWithFallback(en, es),
+  de: mergeWithFallback(en, de),
+  it: mergeWithFallback(en, it),
+  zh: zhFull,
+};
 
 // Store réactif de la langue courante — dérivé du settings store
 const currentLocale = derived(settingsStore, ($settings) => {

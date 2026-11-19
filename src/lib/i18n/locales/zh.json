@@ -426,6 +426,24 @@
     "restore_defaults": "重置",
     "restore_defaults_hint": "恢复本页的默认设置",
     "enable": "开启",
-    "auto": "自动"
+    "auto": "自动",
+    "shortcut_decode": "显示解码信息"
+  },
+  "now_playing": {
+    "kicker": "正在播放",
+    "expand": "展开全屏播放器"
+  },
+  "decode": {
+    "title": "解码信息",
+    "format": "音频格式",
+    "decoding": "解码方式",
+    "output_device": "输出设备",
+    "backend": "音频后端",
+    "path": "文件路径",
+    "copy": "复制路径",
+    "copied": "已复制",
+    "no_track": "未在播放",
+    "passthrough": "直通（无转换）",
+    "hint": "再次按快捷键或按 Esc 关闭。"
   }
 }

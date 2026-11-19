@@ -44,8 +44,8 @@
   // `!== 'false'` : sans réglage en base, le défaut est « visible ».
   const visible = (cle: keyof AppSettings) => $settingsStore[cle] !== "false";
 
-  const themes: { valeur: "auto" | "light" | "dark"; labelKey: string }[] = [
-    { valeur: "auto", labelKey: "settings.theme_auto" },
+  // 配色简化为明暗两档；旧的"跟随系统"在启动时落定为具体主题。
+  const themes: { valeur: "light" | "dark"; labelKey: string }[] = [
     { valeur: "light", labelKey: "settings.theme_light" },
     { valeur: "dark", labelKey: "settings.theme_dark" },
   ];

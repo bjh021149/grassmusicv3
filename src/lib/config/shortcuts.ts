@@ -3,7 +3,7 @@
 export type ShortcutAction =
   | "playPause" | "seekForward" | "seekBackward" | "next" | "previous"
   | "volumeUp" | "volumeDown" | "mute"
-  | "search" | "toggleMini";
+  | "search" | "toggleMini" | "showPipeline";
 
 export type ShortcutGroup = "playback" | "volume" | "navigation";
 
@@ -19,6 +19,7 @@ export const SHORTCUT_ACTIONS: { action: ShortcutAction; labelKey: string; group
   { action: "mute", labelKey: "settings.shortcut_mute", group: "volume" },
   { action: "search", labelKey: "settings.shortcut_search", group: "navigation" },
   { action: "toggleMini", labelKey: "settings.shortcut_toggle_mini", group: "navigation" },
+  { action: "showPipeline", labelKey: "settings.shortcut_decode", group: "navigation" },
 ];
 
 // « Mod » : Ctrl sous Windows et Linux, ⌘ sous macOS.
@@ -33,6 +34,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string[]> = {
   mute: ["M"],
   search: ["Mod+K", "Mod+F"],
   toggleMini: ["Mod+Shift+M"],
+  showPipeline: ["Mod+I"],
 };
 
 /** Touches qui gardent leur rôle : fermer, et passer d'un champ à l'autre. */
