@@ -95,7 +95,7 @@ await musicApi.versionWrite({ versions: [{ media_id: mid, path: '/音乐/周杰�
 npm install && npm run build
 
 # 后端（构建产物在仓库外：C:/Users/bjh02/AppData/Local/Temp/grassmusic-target）
-# 注意：本机无 NASM，必须设 AWS_LC_SYS_NO_ASM=1，否则 aws-lc-sys(AirPlay 用) 编译卡死
+# 本机必须设 AWS_LC_SYS_NO_ASM=1，否则 aws-lc-sys 编译挂死（原因见下方说明）
 cd src-tauri
 set AWS_LC_SYS_NO_ASM=1        # PowerShell: $env:AWS_LC_SYS_NO_ASM=1
 cargo check --lib
@@ -105,5 +105,16 @@ npm run tauri dev
 
 > 构建中间产物统一放在仓库外的临时目录（见 `.cargo/config.toml`），
 > 验证后按需删除 `C:/Users/bjh02/AppData/Local/Temp/grassmusic-target` 即可，不会污染本仓库。
+>
+> **为什么必须设 `AWS_LC_SYS_NO_ASM=1`（本机实测结论，2026-11-19）**
+>
+> - **不是拉不到依赖**：NASM 本机就有（`C:\msys64\usr\bin\nasm.exe`，v2.16.03，只是不在 PATH）；
+>   `aws-lc-sys-0.45.0` 源码与预编译 `.obj` 也都在 cargo registry 里，
+>   且 `prebuilt-nasm` feature 本来就启用了（`aws-lc-rs` 带入），编译全程不需要联网下载。
+> - **真正的卡点**：本机 `cl.exe` 编译 aws-lc 的汇编相关 C 代码时会挂死（CPU 长期为 0）；
+>   实测把 msys64 的 NASM 加进 PATH 后依然卡住，所以"补装 NASM"并不能解决。
+> - `aws-lc-sys` 不只是 AirPlay 用：`reqwest → rustls`（HTTPS/TLS）同样依赖它，删 AirPlay 也绕不开。
+> - 设该变量走纯 C 路径后，`cargo check --lib` 与 `cargo test --lib musicapi` 均实测通过。
+>
 > 若 `rustc`/`cl.exe` CPU 长时间为 0，多为杀软锁文件导致的瞬断，重跑即可；
 > 需要限制并行数用环境变量 `CARGO_BUILD_JOBS=2`（不要把 `-j2` 放在 `--` 之后，那会传给测试程序）。
