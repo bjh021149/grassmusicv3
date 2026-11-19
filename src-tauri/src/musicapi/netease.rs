@@ -126,6 +126,39 @@ impl NeteaseClient {
     }
 
     /// Login health check used by `music_status`.
+    /// Download raw bytes from an arbitrary URL (audio / cover / external).
+    /// Netease CDN direct links are plain HTTP and need no cookie, but we send
+    /// the configured cookie + a browser UA when present for robustness.
+    pub async fn download_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
+        let mut req = self.http.get(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .header("Referer", "https://music.163.com/");
+        if !self.cfg.cookie.is_empty() {
+            req = req.header("Cookie", &self.cfg.cookie);
+        }
+        // Longer timeout for audio files (a few MB).
+        let resp = req.timeout(Duration::from_secs(120)).send().await
+            .map_err(|e| format!("下载失败: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载 HTTP {}", resp.status()));
+        }
+        let bytes = resp.bytes().await.map_err(|e| format!("读取下载内容失败: {e}"))?;
+        Ok(bytes.to_vec())
+    }
+
+    /// Resolve a playable direct URL for a song. Returns (url, file_type, size).
+    /// If the song is VIP / unavailable, `url` is empty and `code` is embedded
+    /// in the song_url response — handled by the flow layer.
+    pub async fn song_audio(&self, id: &str, level: &str) -> Result<(String, String, u64), String> {
+        let v = self.song_url(id, level).await?;
+        let data = v.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+        let first = data.first().cloned().unwrap_or_else(|| json!({}));
+        let url = first.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string();
+        let kind = first.get("type").and_then(|t| t.as_str()).unwrap_or("mp3").to_string();
+        let size = first.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+        Ok((url, kind, size))
+    }
+
     pub async fn check(&self) -> Result<Value, String> {
         let mut result = json!({
             "base_url": self.base(),

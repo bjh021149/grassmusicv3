@@ -331,5 +331,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::musicapi::commands::meta_write,
         crate::musicapi::commands::version_write,
         crate::musicapi::commands::netease_song_to_meta,
+        crate::musicapi::commands::flow_sync_song,
+        crate::musicapi::commands::flow_sync_songs,
+        crate::musicapi::commands::flow_media_id,
     ]
 }

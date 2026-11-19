@@ -2180,6 +2180,7 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "simplelog",
  "socket2",
  "souvlaki",

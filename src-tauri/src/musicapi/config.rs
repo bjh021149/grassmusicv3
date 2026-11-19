@@ -39,6 +39,9 @@ struct RawConfig {
     alist: AlistCfg,
     #[serde(default)]
     metadata: MetadataCfg,
+    /// AList absolute root for the music library, e.g. `/115open/音乐`.
+    #[serde(default)]
+    music_root_path: String,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +49,8 @@ pub struct MusicApiConfig {
     pub netease: NeteaseCfg,
     pub alist: AlistCfg,
     pub metadata: MetadataCfg,
+    /// AList absolute root used by the local->cloud flow.
+    pub music_root_path: String,
 }
 
 impl MusicApiConfig {
@@ -55,6 +60,7 @@ impl MusicApiConfig {
             netease: raw.netease,
             alist: raw.alist,
             metadata: raw.metadata,
+            music_root_path: raw.music_root_path,
         };
 
         // Defaults (non-secret addresses only)
@@ -66,6 +72,19 @@ impl MusicApiConfig {
         }
         if c.metadata.base_url.is_empty() {
             c.metadata.base_url = "http://127.0.0.1:17800".into();
+        }
+        if c.music_root_path.trim().is_empty() {
+            // AList paths MUST start with a mounted storage name. `/音乐` alone
+            // fails with "storage not found"; `/nas/音乐` is a verified writable
+            // root on this machine. Override via config / GM_MUSIC_ROOT.
+            c.music_root_path = "/nas/音乐".into();
+        }
+        // Normalize: leading slash, no trailing slash (unless root itself).
+        let root = c.music_root_path.trim().to_string();
+        let root = format!("/{}", root.trim_start_matches('/'));
+        c.music_root_path = root.trim_end_matches('/').to_string();
+        if c.music_root_path.is_empty() {
+            c.music_root_path = "/".into();
         }
 
         // Environment overrides (secrets can be supplied without touching disk)
@@ -86,6 +105,10 @@ impl MusicApiConfig {
         }
         if let Ok(v) = std::env::var("GM_METADATA_BASE") {
             c.metadata.base_url = v;
+        }
+        if let Ok(v) = std::env::var("GM_MUSIC_ROOT") {
+            let v = format!("/{}", v.trim().trim_start_matches('/'));
+            c.music_root_path = v.trim_end_matches('/').to_string();
         }
         c
     }

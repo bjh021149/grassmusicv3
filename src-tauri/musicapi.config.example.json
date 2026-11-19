@@ -10,5 +10,6 @@
   },
   "metadata": {
     "base_url": "http://127.0.0.1:17800"
-  }
+  },
+  "music_root_path": "/nas/音乐"
 }

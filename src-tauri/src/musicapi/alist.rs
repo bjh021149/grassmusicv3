@@ -74,6 +74,12 @@ impl AlistClient {
         Ok(v)
     }
 
+    /// Create a directory (and parents) via AList `/api/fs/mkdir`.
+    /// Idempotent: AList returns code=200 even if the directory already exists.
+    pub async fn mkdir(&self, path: &str) -> Result<Value, String> {
+        self.post_auth("/api/fs/mkdir", json!({ "path": path })).await
+    }
+
     /// List a directory. Returns the raw `data.content` array.
     pub async fn list_directory(&self, path: &str) -> Result<Value, String> {
         let v = self.post_auth("/api/fs/list", json!({ "path": path })).await?;
@@ -87,9 +93,9 @@ impl AlistClient {
             .ok_or("响应缺少 raw_url".into())
     }
 
-    /// Upload a file to a directory. Mirrors Flutter `uploadFile()`:
+    /// Upload a file to a directory:
     ///   PUT /api/fs/put  +  Authorization  +  File-Path (URL-encoded full path)
-    ///   with a `multipart/form-data` body carrying the bytes under field "file".
+    ///   with the RAW file bytes as body (NOT multipart — see note below).
     ///
     /// `dir_path` is the target directory (e.g. `/nas/lyrics`), `filename` the
     /// file name. Returns the raw AList response (`code == 200` on success).

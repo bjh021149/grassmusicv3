@@ -181,6 +181,49 @@ pub async fn netease_song_to_meta(song: Value, media_id: String) -> Result<Value
     clients().metadata.write_meta(record).await
 }
 
+/// Build an independent flow client bundle (uses the same runtime config).
+fn flow_clients() -> super::flow::FlowClients {
+    super::flow::FlowClients::from_config(MusicApiConfig::load())
+}
+
+/// local -> cloud: sync one Netease song (download -> alist -> meta/version).
+/// `level`: netease quality (standard|excellent|higher|lossless|hires).
+/// `upload_assets`: false = meta-only (version.path = netease song id).
+#[tauri::command]
+pub async fn flow_sync_song(
+    netease_id: String,
+    level: String,
+    upload_assets: bool,
+) -> Result<Value, String> {
+    let level = if level.trim().is_empty() { "standard".to_string() } else { level };
+    let r = flow_clients().sync_song(&netease_id, &level, upload_assets).await;
+    serde_json::to_value(r).map_err(|e| e.to_string())
+}
+
+/// Batch version of `flow_sync_song`; reports each song independently.
+#[tauri::command]
+pub async fn flow_sync_songs(
+    netease_ids: Vec<String>,
+    level: String,
+    upload_assets: bool,
+) -> Result<Value, String> {
+    let level = if level.trim().is_empty() { "standard".to_string() } else { level };
+    let flow = flow_clients();
+    let mut results = Vec::new();
+    for id in &netease_ids {
+        results.push(flow.sync_song(id, &level, upload_assets).await);
+    }
+    let total = results.len();
+    let ok = results.iter().filter(|r| r.ok).count();
+    Ok(json!({ "total": total, "ok": ok, "failed": total - ok, "results": results }))
+}
+
+/// Generate a deterministic media id from a pure name (exposed for tooling).
+#[tauri::command]
+pub fn flow_media_id(name: String) -> String {
+    super::flow::media_id_from_name(&name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,6 +22,7 @@ src-tauri/
       alist.rs           #   AList/OpenList 客户端
       metadata.rs        #   元数据服务客户端
       lyric.rs           #   歌词解析（LRC/翻译/YRC逐字/罗马音，移植自 Flutter）
+      flow.rs            #   local→cloud 编排：下载→上传 alist→回写 meta/version
       commands.rs        #   暴露给前端的 invoke 命令
     SQL/                 # SQLite 迁移脚本
 src/
@@ -43,7 +44,8 @@ cp src-tauri/musicapi.config.example.json src-tauri/musicapi.config.json
 {
   "netease": { "base_url": "http://192.168.1.128:3000", "cookie": "MUSIC_U=...; __csrf=..." },
   "alist":   { "base_url": "http://192.168.1.128:5244", "username": "admin", "password": "..." },
-  "metadata":{" base_url": "http://127.0.0.1:17800" }
+  "metadata":{" base_url": "http://127.0.0.1:17800" },
+  "music_root_path": "/nas/音乐"
 }
 ```
 
@@ -53,6 +55,7 @@ cp src-tauri/musicapi.config.example.json src-tauri/musicapi.config.json
 GM_NETEASE_BASE, GM_NETEASE_COOKIE
 GM_ALIST_BASE, GM_ALIST_USER, GM_ALIST_PASS
 GM_METADATA_BASE
+GM_MUSIC_ROOT    # alist 音乐库根目录，必须以存储名开头（本机 /nas/音乐 可写，默认即此值）
 GM_CONFIG_PATH   # 指定另一个配置文件路径
 ```
 
@@ -85,8 +88,8 @@ await musicApi.status();                       // 探活三个后端
 const r = await musicApi.search('周杰伦', 1);   // 网易云搜索
 const mid = await musicApi.newMediaId();       // 64-hex
 await musicApi.songToMeta(r.result.songs[0], mid); // 写入元数据索引
-const files = await musicApi.alistList('/音乐');   // AList 列目录
-await musicApi.versionWrite({ versions: [{ media_id: mid, path: '/音乐/周杰伦/歌.flac' }] });
+const files = await musicApi.alistList('/nas/音乐');   // AList 列目录（路径须以存储名开头）
+await musicApi.versionWrite({ versions: [{ media_id: mid, path: '/nas/音乐/周杰伦/歌.flac' }] });
 ```
 
 ### 歌词解析（移植自 grassMusicV2）
@@ -124,6 +127,43 @@ await musicApi.alistSaveText('song', lrcText, 'lrc', '/nas/lyrics');
 > **body 必须是裸字节流**（application/octet-stream）；发 multipart 会把 boundary/请求头一起存进文件。
 > 已回读比对内容一致。鉴权 token 登录后内存缓存，登出用 `GET /api/auth/logout`（POST 会落到前端页面，
 > 且登出后 token 复问需鉴权端点返回 401）。
+
+### local → cloud 同步流程
+
+职责划分：**openlistmeta（17800）管云端索引**（`/music/meta` + `/music/version`），
+**Rust 原有 SQLite（service/library）管本地索引**。`flow` 把一首歌从网易云补齐后同步上云。
+
+```ts
+// 单曲：netease 下载 → alist 上传 → 回写 meta/version，返回逐项成功/失败
+const r = await musicApi.flowSyncSong('3381542797', 'standard', true);
+// 批量：每首独立报告，不互相拖累
+const batch = await musicApi.flowSyncSongs(['id1', 'id2'], 'standard', true);
+// 确定性 media_id（前端也可自己算）
+const mid = await musicApi.flowMediaId('稻香'); // sha256(纯名字) → 64 位小写 hex
+```
+
+规则：
+
+| 项 | 规则 |
+|---|---|
+| media_id | `sha256(name)`，song/album/singer 都用**纯名字**（同名不同类型会共用 id，已接受） |
+| 云端目录 | `$music_root_path/$singer/$album/{<song>.<格式>, <song>.lrc, <song>.yrc, <album>.webp}` |
+| 音频格式 | 跟随 `song/url/v1` 的 `type` 字段（mp3/flac/m4a/…），**不写死 mp3**；无值时回退 mp3 |
+| 封面 | 下载后统一转成 **WebP**（`.webp`）；解码失败才回退原格式 |
+| version.path | 音频已上传 → alist 绝对路径；纯 meta（`uploadAssets=false`）→ 用 netease song id |
+| version_label | 已上传 → 实际格式大写（如 `FLAC`）；纯 meta → `NETEASE_ID` |
+| 写云索引 | song + singer + album 三条 meta（`type` 判别字段顶层覆写，netease 的 `album.type` 改名 `album_type`）；失败逐条进 `errors[]` 不拖累同批 |
+
+`flowSyncSong` 返回的 `local_index` 字段是**与云端同模板**的 meta/version 负载，
+供本地 SQLite 索引层持久化（这样本地→云端迁移时 id/path 可直接复用，无需重新抓取）。
+
+> 端到端测试：`cargo test --lib flow::tests::live_sync -- --ignored --nocapture`
+> 会真实下载/上传/回写，需三服务在跑。两个坑：
+> - Git Bash 下若用 `GM_MUSIC_ROOT=/nas/...` 覆盖，会被 MSYS 路径转换成
+>   `C:/.../PortableGit/nas/...`，需加 `MSYS_NO_PATHCONV=1`（直接改 JSON 配置无此问题）。
+> - openlistmeta 的 `/music/meta`、`/music/version` **只有 POST、无单条删除接口**，
+>   测试写入的记录会留在索引里（本服务基于影子 JSON，删记录需服务端管理操作）；
+>   alist 上的测试文件可通过 `/api/fs/remove` 清理。
 
 ## 构建
 

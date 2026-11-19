@@ -79,6 +79,16 @@ export const musicApi = {
   metaVersions: <T = any>(mediaId: string) => invoke<T>('meta_versions', { mediaId }),
   metaWrite: <T = any>(records: any) => invoke<T>('meta_write', { records }),
   versionWrite: <T = any>(versions: any) => invoke<T>('version_write', { versions }),
+
+  // local -> cloud sync flow
+  /** Deterministic media id = sha256(pure name), 64 lowercase hex. */
+  flowMediaId: (name: string) => invoke<string>('flow_media_id', { name }),
+  /** Sync one song: netease download -> alist upload -> meta/version write. */
+  flowSyncSong: <T = any>(neteaseId: string, level = 'standard', uploadAssets = true) =>
+    invoke<T>('flow_sync_song', { neteaseId, level, uploadAssets }),
+  /** Batch sync; each song reports success/failure independently. */
+  flowSyncSongs: <T = any>(neteaseIds: string[], level = 'standard', uploadAssets = true) =>
+    invoke<T>('flow_sync_songs', { neteaseIds, level, uploadAssets }),
 };
 
 export default musicApi;
