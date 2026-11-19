@@ -99,27 +99,16 @@ impl AlistClient {
         let encoded = urlencoding::encode(&full_path).to_string();
         let url = format!("{}/api/fs/put", self.base());
 
-        // Build the multipart body by hand to avoid pulling reqwest's
-        // `multipart` feature (keeps the dependency/build surface unchanged).
-        let boundary = format!("----grassmusic{}", uuid::Uuid::new_v4().simple());
-        let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 256);
-        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
-        body.extend_from_slice(
-            format!(
-                "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n",
-                filename.replace('"', "")
-            ).as_bytes(),
-        );
-        body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
-        body.extend_from_slice(bytes);
-        body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
-
-        let content_type = format!("multipart/form-data; boundary={}", boundary);
+        // AList / OpenList `/api/fs/put` reads the request body as RAW file
+        // bytes; the target path comes from the `File-Path` header. Verified on
+        // 192.168.1.128:5244 (2026-11-19): a multipart body is stored verbatim
+        // (boundary + headers become part of the file), while raw bytes round-trip
+        // byte-for-byte. Flutter's `MultipartRequest` here would corrupt files.
         let resp = self.http.put(&url)
             .header("Authorization", token)
             .header("File-Path", encoded)
-            .header("Content-Type", content_type)
-            .body(body)
+            .header("Content-Type", "application/octet-stream")
+            .body(bytes.to_vec())
             .send().await.map_err(|e| format!("上传请求失败: {e}"))?;
         let status = resp.status();
         let text = resp.text().await.map_err(|e| format!("读取响应失败({status}): {e}"))?;
@@ -167,5 +156,43 @@ impl AlistClient {
             Err(e) => { result["error"] = json!(e); }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Live round-trip test against the configured AList instance.
+    /// Ignored by default (needs the service running). Run with:
+    ///   cargo test --lib alist::tests::upload_roundtrip -- --ignored --nocapture
+    /// Writes a uniquely-named file, reads it back and compares bytes, then deletes it.
+    #[tokio::test]
+    #[ignore = "requires a live AList service; run explicitly"]
+    async fn upload_roundtrip() {
+        let cfg = super::super::config::MusicApiConfig::load().alist;
+        let client = AlistClient::new(cfg);
+        let dir = "/nas/grassmusic_probe";
+        let name = format!("gm_rs_roundtrip_{}.txt", std::process::id());
+        let content = format!("rust-upload-roundtrip 中文 {}", name);
+
+        let up = client.upload_file(dir, &name, content.as_bytes()).await;
+        assert!(up.is_ok(), "upload failed: {:?}", up.err());
+        println!("upload response: {:?}", up.unwrap());
+
+        // Read back via the raw URL and compare byte-for-byte.
+        let path = format!("{}/{}", dir, name);
+        let url = client.get_file_url(&path).await.expect("get_file_url failed");
+        let back = reqwest::get(&url).await.expect("fetch raw failed").text().await.expect("body failed");
+        assert_eq!(back, content, "uploaded bytes must round-trip exactly");
+        println!("round-trip content MATCH: {}", back);
+
+        // Cleanup.
+        let token = client.ensure_auth().await.unwrap();
+        let url = format!("{}/api/fs/remove", client.base());
+        let _ = client.http.post(&url)
+            .header("Authorization", token)
+            .json(&json!({"dir": dir, "names": [name]}))
+            .send().await;
     }
 }

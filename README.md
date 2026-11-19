@@ -114,14 +114,16 @@ ly.yrc.lines[0].words?.[0];    // 第一个字的 start_ms / duration_ms
 ### AList 上传
 
 ```ts
-// 上传字节到目录（PUT /api/fs/put，File-Path 自动 URL 编码）
+// 上传字节到目录（PUT /api/fs/put，File-Path 自动 URL 编码，body 为裸字节流）
 await musicApi.alistUpload('/nas/lyrics', 'song.lrc', new Uint8Array(lrcBytes));
 // 保存文本（歌词、元数据等）
 await musicApi.alistSaveText('song', lrcText, 'lrc', '/nas/lyrics');
 ```
 
-> 实测端点：`PUT /api/fs/put` + `Authorization` + `File-Path` + `multipart/form-data`；
-> 鉴权 token 登录后按内存缓存，登出用 `GET /api/auth/logout`（POST 会落到前端页面）。
+> 实测端点（2026-11-19）：`PUT /api/fs/put` + `Authorization` + `File-Path`（URL 编码全路径），
+> **body 必须是裸字节流**（application/octet-stream）；发 multipart 会把 boundary/请求头一起存进文件。
+> 已回读比对内容一致。鉴权 token 登录后内存缓存，登出用 `GET /api/auth/logout`（POST 会落到前端页面，
+> 且登出后 token 复问需鉴权端点返回 401）。
 
 ## 构建
 
