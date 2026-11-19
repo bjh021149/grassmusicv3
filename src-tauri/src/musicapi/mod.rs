@@ -8,5 +8,3 @@ pub mod netease;
 pub mod alist;
 pub mod metadata;
 pub mod commands;
-
-pub use config::MusicApiConfig;

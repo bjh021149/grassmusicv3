@@ -90,14 +90,6 @@ impl MusicApiConfig {
         c
     }
 
-    /// True when the netease cookie is present.
-    pub fn netease_ready(&self) -> bool {
-        !self.netease.cookie.trim().is_empty()
-    }
-
-    pub fn alist_ready(&self) -> bool {
-        !self.alist.username.is_empty() && !self.alist.password.is_empty()
-    }
 }
 
 fn load_json() -> Option<RawConfig> {
@@ -137,4 +129,20 @@ pub fn csrf_from_cookie(cookie: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_csrf_from_cookie() {
+        let c = "MUSIC_U=abc; __csrf=144ebc;其他国家=x";
+        assert_eq!(csrf_from_cookie(c), Some("144ebc".to_string()));
+    }
+
+    #[test]
+    fn no_csrf_returns_none() {
+        assert_eq!(csrf_from_cookie("MUSIC_U=abc"), None);
+    }
 }

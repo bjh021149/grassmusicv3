@@ -153,3 +153,15 @@ pub async fn netease_song_to_meta(song: Value, media_id: String) -> Result<Value
     record["media_id"] = json!(mid);
     clients().metadata.write_meta(record).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_id_is_64_lower_hex() {
+        let id = new_media_id();
+        assert_eq!(id.len(), 64);
+        assert!(id.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+    }
+}
