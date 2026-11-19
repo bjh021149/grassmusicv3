@@ -3,9 +3,10 @@
   // 只调用已有的 musicApi TS 封装，后端命令与配置均未在此页面改动。
   import Icon from "@iconify/svelte";
   import { t } from "#lib/i18n";
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import { toasts } from "#lib/stores/ui/toast.store";
   import { musicApi, type ParsedLyric, type LyricTrack } from "#lib/services/musicapi";
+  import KaraokeLyrics from "#lib/components/lyrics/KaraokeLyrics.svelte";
 
   type Song = {
     id: number;
@@ -41,6 +42,51 @@
   let lyricLoading = $state(false);
   let lyricTab = $state<LyricTab>("lrc");
   let lyricTrack = $derived<LyricTrack | null>(lyric ? (lyric as any)[lyricTab] ?? null : null);
+
+  // ── 预览播放头（RAF 插值） ──
+  // 在线页是「搜索预览」场景，歌未必在播，故不用 player.jsPosition；
+  // 自己用 requestAnimationFrame 按真实时间推进，逐字高亮才能平滑到「半字」。
+  let previewMs = $state(0);
+  let previewPlaying = $state(false);
+  let rafId = 0;
+  let lastFrame = 0;
+  let previewEnd = $derived.by(() => {
+    const lines = lyricTrack?.lines ?? [];
+    const tail = lines.length ? lines[lines.length - 1].end_ms : 0;
+    return Math.max(tail, durationOf(lyricSong ?? { id: 0, name: "" }));
+  });
+
+  function tick(now: number) {
+    if (!previewPlaying) return;
+    const dt = lastFrame ? now - lastFrame : 0;
+    lastFrame = now;
+    previewMs = Math.min(previewEnd, previewMs + dt);
+    if (previewMs >= previewEnd) {
+      previewPlaying = false;
+      return;
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+  function togglePreview() {
+    if (previewPlaying) {
+      previewPlaying = false;
+      cancelAnimationFrame(rafId);
+      return;
+    }
+    if (previewMs >= previewEnd) previewMs = 0;
+    previewPlaying = true;
+    lastFrame = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+  function seekPreview(ms: number) {
+    previewMs = Math.max(0, Math.min(previewEnd, ms));
+  }
+  function resetPreview() {
+    previewPlaying = false;
+    cancelAnimationFrame(rafId);
+    previewMs = 0;
+  }
+  onDestroy(() => { cancelAnimationFrame(rafId); });
 
   const fmt = (ms: number) => {
     const s = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -148,12 +194,13 @@
   }
 
   async function openLyric(s: Song) {
+    resetPreview();
     lyricSong = s;
     lyric = null;
     lyricLoading = true;
     try {
       lyric = await musicApi.lyricParsed(String(s.id), durationOf(s));
-      lyricTab = "lrc";
+      lyricTab = lyric?.yrc?.has_content ? "yrc" : "lrc";
     } catch (e) {
       toasts.push({ type: "error", title: $t("online.lyrics"), message: String(e) });
     } finally {
@@ -307,7 +354,7 @@
               <div class="px-3 py-2 border-b border-(--rg-line)">
                 <div class="flex flex-wrap gap-1">
                   {#each LYRIC_TABS as tab (tab.value)}
-                    <button type="button" onclick={() => (lyricTab = tab.value)}
+                    <button type="button" onclick={() => { lyricTab = tab.value; resetPreview(); }}
                             class="px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer border transition
                                    {lyricTab === tab.value ? 'bg-(--rg-gbg) border-(--rg-gbd) text-(--rg-gtx)' : 'bg-transparent border-transparent text-(--rg-mu) hover:text-(--rg-tx)'}">
                       {$t(tab.label)}
@@ -315,20 +362,32 @@
                   {/each}
                 </div>
               </div>
-              <div class="max-h-80 overflow-y-auto scrollbar-app px-4 py-3 text-[13px] leading-6 text-(--rg-tx)">
+              <!-- 预览播放头：逐字高亮（含半字填充）靠它推进 -->
+              <div class="flex items-center gap-2 px-4 py-2 border-b border-(--rg-line)">
+                <button type="button" onclick={togglePreview}
+                        title={previewPlaying ? $t("online.pause") : $t("online.play_preview")}
+                        aria-label={previewPlaying ? $t("online.pause") : $t("online.play_preview")}
+                        class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center cursor-pointer
+                               bg-(--rg-g) text-(--rg-on-g) hover:brightness-110">
+                  <Icon icon={previewPlaying ? "material-symbols:pause-rounded" : "material-symbols:play-arrow-rounded"} width="18" />
+                </button>
+                <input type="range" min="0" max={previewEnd || 1} step="1" value={previewMs}
+                       oninput={(e) => seekPreview(Number((e.currentTarget as HTMLInputElement).value))}
+                       aria-label={$t("online.preview_seek")}
+                       class="flex-1 min-w-0 h-1 cursor-pointer accent-(--rg-g)" />
+                <span class="shrink-0 text-[11px] tabular-nums text-(--rg-mu)">{fmt(previewMs)} / {fmt(previewEnd)}</span>
+              </div>
+              <div class="h-80 text-[14px]">
                 {#if lyricTrack?.lines?.length}
-                  {#each lyricTrack.lines as line}
-                    <div class="flex gap-3 py-0.5">
-                      <span class="shrink-0 w-11 tabular-nums text-(--rg-mu) text-[11px] pt-0.5">{fmt(line.start_ms)}</span>
-                      <span class="min-w-0">
-                        {#if lyricTab === "yrc" && line.words?.length}
-                          {#each line.words as w}<span class="whitespace-pre-wrap" title={`${fmt(w.start_ms)} · ${w.duration_ms}ms`}>{w.word}</span>{/each}
-                        {:else}
-                          <span class="whitespace-pre-wrap">{line.text}</span>
-                        {/if}
-                      </span>
-                    </div>
-                  {/each}
+                  <KaraokeLyrics
+                    lines={lyricTrack.lines}
+                    currentMs={previewMs}
+                    onSeek={seekPreview}
+                    wordMode={lyricTab === "yrc"}
+                    showTimestamp={lyricTab !== "yrc"}
+                    hlColor="var(--rg-g)"
+                    dimColor="var(--rg-mu)"
+                  />
                 {:else}
                   <p class="text-(--rg-mu) text-center py-4">{$t("online.empty_track")}</p>
                 {/if}

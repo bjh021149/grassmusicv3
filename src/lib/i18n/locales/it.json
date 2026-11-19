@@ -3015,6 +3015,9 @@
     "ok": "OK",
     "failed": "Fallito",
     "meta_written": "Meta: {n}",
-    "version_written": "Versioni: {n}"
+    "version_written": "Versioni: {n}",
+    "play_preview": "Riproduci anteprima",
+    "pause": "Pausa",
+    "preview_seek": "Posizione anteprima"
   }
 }
