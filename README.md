@@ -21,6 +21,7 @@ src-tauri/
       netease.rs         #   网易云客户端
       alist.rs           #   AList/OpenList 客户端
       metadata.rs        #   元数据服务客户端
+      lyric.rs           #   歌词解析（LRC/翻译/YRC逐字/罗马音，移植自 Flutter）
       commands.rs        #   暴露给前端的 invoke 命令
     SQL/                 # SQLite 迁移脚本
 src/
@@ -87,6 +88,40 @@ await musicApi.songToMeta(r.result.songs[0], mid); // 写入元数据索引
 const files = await musicApi.alistList('/音乐');   // AList 列目录
 await musicApi.versionWrite({ versions: [{ media_id: mid, path: '/音乐/周杰伦/歌.flac' }] });
 ```
+
+### 歌词解析（移植自 grassMusicV2）
+
+`musicApi.lyricParsed(id, durationMs)` 调 `/lyric/new` 并返回结构化四轨歌词，
+解析逻辑与 Flutter 逐行对齐（`src-tauri/src/musicapi/lyric.rs`）：
+
+| 字段 | 内容 | 时间格式 |
+|---|---|---|
+| `lrc` | 普通歌词（剥离 `{...}` 元数据行） | `[mm:ss.xx]` |
+| `tlyric` | 翻译 | 同上 |
+| `yrc` | 逐字歌词，`words[]` 带每字起止 | `[start,duration]字(start,duration)` |
+| `klyric` | 卡拉OK（仅保留 raw） | WAP |
+| `romalrc` | 罗马音 | 同 LRC |
+
+每行含 `start_ms` / `end_ms`（末行用 `durationMs` 收尾）/ `text`；同一行多个时间标签
+会展开成多行并排序。小数部分按**字面毫秒**解析（与 Flutter 一致：`.630` = 630ms）。
+
+```ts
+const ly = await musicApi.lyricParsed('210049', 242000);
+ly.lrc.lines[0].text;          // 第一句
+ly.yrc.lines[0].words?.[0];    // 第一个字的 start_ms / duration_ms
+```
+
+### AList 上传
+
+```ts
+// 上传字节到目录（PUT /api/fs/put，File-Path 自动 URL 编码）
+await musicApi.alistUpload('/nas/lyrics', 'song.lrc', new Uint8Array(lrcBytes));
+// 保存文本（歌词、元数据等）
+await musicApi.alistSaveText('song', lrcText, 'lrc', '/nas/lyrics');
+```
+
+> 实测端点：`PUT /api/fs/put` + `Authorization` + `File-Path` + `multipart/form-data`；
+> 鉴权 token 登录后按内存缓存，登出用 `GET /api/auth/logout`（POST 会落到前端页面）。
 
 ## 构建
 

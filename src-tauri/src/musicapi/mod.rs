@@ -7,4 +7,5 @@ pub mod config;
 pub mod netease;
 pub mod alist;
 pub mod metadata;
+pub mod lyric;
 pub mod commands;

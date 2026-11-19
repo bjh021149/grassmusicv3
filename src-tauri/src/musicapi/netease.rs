@@ -98,8 +98,16 @@ impl NeteaseClient {
         Self::ensure_code(v)
     }
 
+    /// Raw lyric (single `lrc` string), as used by Flutter's older code path.
     pub async fn lyric(&self, id: &str) -> Result<Value, String> {
         let v = self.get("/lyric", vec![("id", id.to_string())]).await?;
+        Self::ensure_code(v)
+    }
+
+    /// New multi-track lyric endpoint used by Flutter `getLyricNew()`
+    /// (lrc / tlyric / klyric / yrc / romalrc). This is the one to parse.
+    pub async fn lyric_new(&self, id: &str) -> Result<Value, String> {
+        let v = self.get("/lyric/new", vec![("id", id.to_string())]).await?;
         Self::ensure_code(v)
     }
 

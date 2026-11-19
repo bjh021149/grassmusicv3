@@ -3,7 +3,7 @@
 //! memory where relevant (e.g. AList token).
 
 use super::config::MusicApiConfig;
-use super::{alist, metadata, netease};
+use super::{alist, lyric, metadata, netease};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -83,6 +83,15 @@ pub async fn netease_lyric(id: String) -> Result<Value, String> {
     clients().netease.lyric(&id).await
 }
 
+/// Fetch `/lyric/new` and parse all tracks into frontend-ready structured data.
+/// `duration_ms` closes the last line's end time; pass 0 to leave it at the
+/// last line's own start. Ports the Flutter parsing chain exactly.
+#[tauri::command]
+pub async fn netease_lyric_parsed(id: String, duration_ms: u64) -> Result<Value, String> {
+    let raw = clients().netease.lyric_new(&id).await?;
+    Ok(lyric::parse_lyric_response_json(&raw, duration_ms))
+}
+
 #[tauri::command]
 pub async fn netease_playlist_detail(id: String) -> Result<Value, String> {
     clients().netease.playlist_detail(&id).await
@@ -114,6 +123,24 @@ pub async fn alist_get_file_url(path: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn alist_search(keywords: String, path: String) -> Result<Value, String> {
     clients().alist.search(&keywords, &path).await
+}
+
+/// Upload raw bytes to a directory. `bytes` arrives as a JS array of numbers
+/// (or base64 handled by the frontend wrapper).
+#[tauri::command]
+pub async fn alist_upload(dir_path: String, filename: String, bytes: Vec<u8>) -> Result<Value, String> {
+    clients().alist.upload_file(&dir_path, &filename, &bytes).await
+}
+
+/// Save UTF-8 text as a file (lyrics, metadata, etc.) to AList.
+#[tauri::command]
+pub async fn alist_save_text(
+    base_name: String,
+    content: String,
+    ext: String,
+    parent_path: String,
+) -> Result<Value, String> {
+    clients().alist.save_text(&base_name, &content, &ext, &parent_path).await
 }
 
 // ── Metadata service ───────────────────────────────────────────────────────

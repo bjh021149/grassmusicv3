@@ -4,6 +4,39 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 
+/** Structured lyric line, ported from grassMusicV2 (ms timestamps). */
+export interface LyricWord {
+  start_ms: number;
+  duration_ms: number;
+  word: string;
+}
+export interface LyricLine {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  words?: LyricWord[];
+}
+export interface LyricTrack {
+  raw: string;
+  lines: LyricLine[];
+  has_content: boolean;
+}
+export interface ParsedLyric {
+  sgc: boolean;
+  sfy: boolean;
+  qfy: boolean;
+  lrc: LyricTrack;
+  tlyric: LyricTrack;
+  klyric: LyricTrack;
+  yrc: LyricTrack;
+  romalrc: LyricTrack;
+  meta: string;
+}
+
+/** Turn a Uint8Array / number[] into the plain number[] Tauri expects for Vec<u8>. */
+const toBytes = (bytes: Uint8Array | number[]): number[] =>
+  bytes instanceof Uint8Array ? Array.from(bytes) : bytes;
+
 export const musicApi = {
   /** Status of Netease / AList / metadata service. */
   status: <T = any>() => invoke<T>('music_status'),
@@ -17,6 +50,9 @@ export const musicApi = {
   songUrl: <T = any>(id: string, level = 'excellent') =>
     invoke<T>('netease_song_url', { id, level }),
   lyric: <T = any>(id: string) => invoke<T>('netease_lyric', { id }),
+  /** `/lyric/new` parsed into lrc/translation/karaoke/yrc/romaji tracks. */
+  lyricParsed: (id: string, durationMs = 0) =>
+    invoke<ParsedLyric>('netease_lyric_parsed', { id, durationMs }),
   playlistDetail: <T = any>(id: string) => invoke<T>('netease_playlist_detail', { id }),
   userPlaylists: <T = any>(uid: string) => invoke<T>('netease_user_playlists', { uid }),
   /** Write a Netease song straight into the metadata index. */
@@ -29,6 +65,12 @@ export const musicApi = {
   alistFileUrl: (path: string) => invoke<string>('alist_get_file_url', { path }),
   alistSearch: <T = any[]>(keywords: string, path = '/') =>
     invoke<T>('alist_search', { keywords, path }),
+  /** Upload bytes as a file into a directory (mirrors Flutter uploadFile). */
+  alistUpload: <T = any>(dirPath: string, filename: string, bytes: Uint8Array | number[]) =>
+    invoke<T>('alist_upload', { dirPath, filename, bytes: toBytes(bytes) }),
+  /** Save UTF-8 text (lyrics/metadata) as a file. */
+  alistSaveText: <T = any>(baseName: string, content: string, ext: string, parentPath: string) =>
+    invoke<T>('alist_save_text', { baseName, content, ext, parentPath }),
 
   // Metadata service
   metaSearch: <T = any>(q: string, kind = '', limit = 20) =>

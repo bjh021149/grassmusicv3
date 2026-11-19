@@ -87,6 +87,63 @@ impl AlistClient {
             .ok_or("响应缺少 raw_url".into())
     }
 
+    /// Upload a file to a directory. Mirrors Flutter `uploadFile()`:
+    ///   PUT /api/fs/put  +  Authorization  +  File-Path (URL-encoded full path)
+    ///   with a `multipart/form-data` body carrying the bytes under field "file".
+    ///
+    /// `dir_path` is the target directory (e.g. `/nas/lyrics`), `filename` the
+    /// file name. Returns the raw AList response (`code == 200` on success).
+    pub async fn upload_file(&self, dir_path: &str, filename: &str, bytes: &[u8]) -> Result<Value, String> {
+        let token = self.ensure_auth().await?;
+        let full_path = format!("{}/{}", dir_path.trim_end_matches('/'), filename);
+        let encoded = urlencoding::encode(&full_path).to_string();
+        let url = format!("{}/api/fs/put", self.base());
+
+        // Build the multipart body by hand to avoid pulling reqwest's
+        // `multipart` feature (keeps the dependency/build surface unchanged).
+        let boundary = format!("----grassmusic{}", uuid::Uuid::new_v4().simple());
+        let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 256);
+        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+        body.extend_from_slice(
+            format!(
+                "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n",
+                filename.replace('"', "")
+            ).as_bytes(),
+        );
+        body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+
+        let content_type = format!("multipart/form-data; boundary={}", boundary);
+        let resp = self.http.put(&url)
+            .header("Authorization", token)
+            .header("File-Path", encoded)
+            .header("Content-Type", content_type)
+            .body(body)
+            .send().await.map_err(|e| format!("上传请求失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| format!("读取响应失败({status}): {e}"))?;
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("JSON 解析失败({status}): {e} → {}", text.chars().take(160).collect::<String>()))?;
+        if v.get("code").and_then(|c| c.as_i64()) != Some(200) {
+            return Err(v.get("message").and_then(|m| m.as_str()).unwrap_or("上传失败").to_string());
+        }
+        Ok(v)
+    }
+
+    /// Convenience: save UTF-8 text content as a file (e.g. lyrics / metadata).
+    /// Mirrors Flutter `saveAndUploadFile()`.
+    pub async fn save_text(
+        &self,
+        base_name: &str,
+        content: &str,
+        ext: &str,
+        parent_path: &str,
+    ) -> Result<Value, String> {
+        let filename = format!("{}.{}", base_name, ext.trim_start_matches('.'));
+        self.upload_file(parent_path, &filename, content.as_bytes()).await
+    }
+
     /// Search files.
     pub async fn search(&self, keywords: &str, path: &str) -> Result<Value, String> {
         let v = self.post_auth("/api/fs/search", json!({
