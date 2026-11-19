@@ -193,6 +193,20 @@
     }
   }
 
+  // 默认轨按「歌词格式」挑，不按轨名写死：优先含逐字数据(words)的轨，
+  // 其次第一个有内容的轨。这样任一轨只要本身是逐字格式就会被优先展示。
+  function pickDefaultLyricTab(p: ParsedLyric | null): LyricTab {
+    if (!p) return "lrc";
+    const order: LyricTab[] = ["lrc", "tlyric", "yrc", "romalrc", "klyric"];
+    const track = (k: LyricTab) => (p as any)[k] as LyricTrack | undefined;
+    const wordTrack = order.find((k) => {
+      const tr = track(k);
+      return !!tr?.has_content && !!tr.lines?.some((l) => l.words && l.words.length > 0);
+    });
+    if (wordTrack) return wordTrack;
+    return order.find((k) => !!track(k)?.has_content) ?? "lrc";
+  }
+
   async function openLyric(s: Song) {
     resetPreview();
     lyricSong = s;
@@ -200,7 +214,7 @@
     lyricLoading = true;
     try {
       lyric = await musicApi.lyricParsed(String(s.id), durationOf(s));
-      lyricTab = lyric?.yrc?.has_content ? "yrc" : "lrc";
+      lyricTab = pickDefaultLyricTab(lyric);
     } catch (e) {
       toasts.push({ type: "error", title: $t("online.lyrics"), message: String(e) });
     } finally {
@@ -383,8 +397,6 @@
                     lines={lyricTrack.lines}
                     currentMs={previewMs}
                     onSeek={seekPreview}
-                    wordMode={lyricTab === "yrc"}
-                    showTimestamp={lyricTab !== "yrc"}
                     hlColor="var(--rg-g)"
                     dimColor="var(--rg-mu)"
                   />

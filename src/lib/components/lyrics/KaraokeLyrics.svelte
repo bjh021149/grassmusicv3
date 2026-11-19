@@ -1,6 +1,8 @@
 <script lang="ts">
-  // 逐字卡拉OK歌词：YRC 有 words 时按字填充，可精确到「半个字」；
-  // 无 words（LRC/翻译/罗马音）时退化为整行按时间填充。
+  // 歌词显示由「歌词文件格式」决定，与来源（轨名 tab）无关：
+  //   行带 words（逐字格式，如 YRC）→ 逐字填充，可精确到「半个字」；
+  //   行不带 words（行格式，如 LRC/翻译/罗马音）→ 整行按时间填充。
+  // 同一份数据无论来自哪个轨，都按自身格式渲染。
   //
   // 半字原理（对齐 Flutter HighlightedLinePainter）：
   //   progress p = clamp((now - start) / duration, 0, 1)
@@ -13,8 +15,7 @@
     lines = [],
     currentMs = 0,
     onSeek = null,
-    wordMode = true,
-    showTimestamp = false,
+    showTimestamp = null,
     hlColor = "var(--rg-g)",
     dimColor = "var(--rg-mu)",
     class: classes = "",
@@ -22,12 +23,17 @@
     lines: LyricLine[];
     currentMs?: number;
     onSeek?: ((ms: number) => void) | null;
-    wordMode?: boolean;
-    showTimestamp?: boolean;
+    /** null = 由歌词格式自动决定（逐字格式隐藏行时间戳）；显式布尔可覆盖。 */
+    showTimestamp?: boolean | null;
     hlColor?: string;
     dimColor?: string;
     class?: string;
   } = $props();
+
+  // 「格式」从数据本身推断，不从来源轨名推断：有任意逐字行 ⇒ 整首按逐字格式处理。
+  // 行级仍以自身 words 为准，兼容同一轨内混排（个别行无逐字数据则退化为整行）。
+  let isWordFormat = $derived(lines.some((l) => !!l.words && l.words.length > 0));
+  let wantTimestamp = $derived(showTimestamp === null ? !isWordFormat : showTimestamp);
 
   let scrollContainer = $state<HTMLDivElement | null>(null);
   let lineRefs: Record<number, HTMLElement> = {};
@@ -80,7 +86,7 @@
     {#each lines as line, i (i)}
       {@const active = i === activeIndex}
       {@const past = i < activeIndex}
-      {@const hasWords = wordMode && !!line.words && line.words.length > 0}
+      {@const hasWords = !!line.words && line.words.length > 0}
       <button
         type="button"
         bind:this={lineRefs[i]}
@@ -89,7 +95,7 @@
         class:kara-active={active}
         class:kara-past={past}
       >
-        {#if showTimestamp}
+        {#if wantTimestamp}
           <span class="kara-time">{fmt(line.start_ms)}</span>
         {/if}
         <span class="kara-text">
