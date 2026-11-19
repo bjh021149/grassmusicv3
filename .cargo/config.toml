@@ -1,0 +1,7 @@
+# Keep Rust build intermediates OUTSIDE the repo so they never bloat backups
+# or get committed. Override per-shell with CARGO_TARGET_DIR if desired.
+[build]
+target-dir = "C:/Users/bjh02/AppData/Local/Temp/grassmusic-target"
+
+[term]
+verbose = false

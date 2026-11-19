@@ -1,0 +1,19 @@
+# Node
+node_modules/
+dist/
+build/
+
+# Rust / Tauri build artifacts (target kept outside repo too)
+target/
+src-tauri/target/
+src-tauri/gen/schemas
+
+# Local credentials — NEVER commit
+src-tauri/musicapi.config.json
+musicapi.config.json
+.env
+*.local
+
+# Editor / OS
+.DS_Store
+*.log

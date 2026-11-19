@@ -1,0 +1,14 @@
+{
+  "netease": {
+    "base_url": "http://192.168.1.128:3000",
+    "cookie": "MUSIC_U=<填你的 MUSIC_U>; __csrf=<填你的 csrf>"
+  },
+  "alist": {
+    "base_url": "http://192.168.1.128:5244",
+    "username": "admin",
+    "password": "<填你的密码>"
+  },
+  "metadata": {
+    "base_url": "http://127.0.0.1:17800"
+  }
+}
