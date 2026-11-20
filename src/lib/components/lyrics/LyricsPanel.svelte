@@ -12,7 +12,7 @@ import NowPlayingCard from "#lib/components/player/NowPlayingCard.svelte";
 import { t } from "#lib/i18n";
 
 // Libellé de la source, comme le mini-lecteur.
-const SOURCES: Record<string, string> = { sidecar: "mini.src_sidecar", lrclib: "mini.src_lrclib", manual: "mini.src_manual", server: "mini.src_server" };
+const SOURCES: Record<string, string> = { sidecar: "mini.src_sidecar", lrclib: "mini.src_lrclib", manual: "mini.src_manual", server: "mini.src_server", netease: "mini.src_netease" };
 
 type Status = "idle" | "loading" | "ready" | "empty" | "error";
 
@@ -219,7 +219,7 @@ function handleSeekToLine(timeMs: number) {
 <button
     type="button"
     aria-label={$t("lyrics.close")}
-    class="fixed inset-0 z-40 bg-black/30 dark:bg-black/50 backdrop-blur-md
+    class="fixed inset-0 z-[95] bg-black/30 dark:bg-black/50 backdrop-blur-md
            transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]"
     class:opacity-100={$lyricsPanelOpened}
     class:opacity-0={!$lyricsPanelOpened}
@@ -230,7 +230,7 @@ function handleSeekToLine(timeMs: number) {
 
 <!-- Panel -->
 <aside
-    class="fixed right-0 top-0 z-50 h-dvh w-full sm:w-lg lg:w-xl 2xl:w-2xl
+    class="fixed right-0 top-0 z-[100] h-dvh w-full sm:w-lg lg:w-xl 2xl:w-2xl
            overflow-hidden flex flex-col
            shadow-[-12px_0_60px_rgba(0,0,0,0.5)]
            transform transition-transform duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]"

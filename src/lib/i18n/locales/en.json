@@ -154,6 +154,7 @@
     "until_end": "Stops at end of track"
   },
   "mini": {
+    "src_netease": "Netease Cloud",
     "enter": "Mini-player mode",
     "restore": "Back to the full player",
     "up_next": "Queue",

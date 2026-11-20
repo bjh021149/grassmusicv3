@@ -10,7 +10,9 @@
   import { couleurMorceau } from "#lib/stores/player/trackColor.store";
   import PlayerProgressBar from "./PlayerProgressBar.svelte";
   import { closeNowPlaying, toggleDecodePanel } from "#lib/stores/ui/nowPlaying.store";
+  import { toggleLyricsPanel } from "#lib/stores/lyrics/lyricsPanel.store";
   import { displayTitle } from "#lib/helper/tools/stringTools";
+  import { playbackCover } from "#lib/helper/tools/playbackCover";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
 
   const audioFile = $derived($player?.audioFile);
@@ -20,7 +22,9 @@
   const duration = $derived($player?.duration ?? 0);
   const position = $derived($player?.jsPosition ?? 0);
   const percent = $derived(duration ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0);
-  const cover = $derived(tags?.attached_images?.[0]?.image_src ?? "/images/no-cd.png");
+  const cover = $derived(
+    playbackCover($queueState.tracks[$queueState.currentIndex]?.cover, tags?.attached_images?.[0]?.image_src),
+  );
   const title = $derived(displayTitle(tags?.title, $player?.pathFile, $t("common.unknown_title")));
 
   const repetitions = ["off", "one", "all"] as const;
@@ -49,7 +53,10 @@
       <Icon icon="lucide:x" width="22" />
     </button>
     <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-(--lc-mu)">{$t("now_playing.kicker")}</span>
-    <div class="ml-auto">
+    <div class="ml-auto flex items-center gap-1">
+      <button type="button" class={ic} title={$t("player.lyrics")} aria-label={$t("player.lyrics")} onclick={toggleLyricsPanel}>
+        <Icon icon="material-symbols-light:lyrics-outline-rounded" width="22" />
+      </button>
       <button type="button" class={ic} title={$t("decode.title")} aria-label={$t("decode.title")} onclick={toggleDecodePanel}>
         <Icon icon="material-symbols-light:graphic-eq-rounded" width="22" />
       </button>

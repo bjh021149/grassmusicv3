@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use tauri::State;
 use crate::repository::library::library_files_repository::LibraryFilesRepository;
 
@@ -15,6 +19,53 @@ async fn find_file_id_by_path(
     path: &str,
 ) -> Result<Option<String>, sqlx::Error> {
     LibraryFilesRepository::find_id_by_path(pool, path).await
+}
+
+/// 网易在线曲目的歌词不写库：`lyrics.track_id` 带 library_tracks 外键，
+/// 而 `netease://<id>/<titre>` 是逻辑路径，不是库里的 track id。进程内缓存即可。
+static NETEASE_LYRICS: OnceLock<Mutex<HashMap<String, Lyrics>>> = OnceLock::new();
+
+fn netease_cache() -> &'static Mutex<HashMap<String, Lyrics>> {
+    NETEASE_LYRICS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn netease_song_id(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(crate::core::remote::NETEASE_SCHEME)?;
+    let id = rest.split('/').next()?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+async fn netease_lyrics(path: &str) -> Result<Option<Lyrics>, String> {
+    let Some(id) = netease_song_id(path) else { return Ok(None) };
+    if let Some(cached) = netease_cache().lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned() {
+        return Ok(Some(cached));
+    }
+
+    let response = crate::musicapi::commands::netease_client().lyric_new(id).await?;
+    let parsed = crate::musicapi::lyric::parse_lyric_response(&response, 0);
+    let synced = if parsed.lrc.has_content {
+        Some(parsed.lrc.raw)
+    } else if parsed.tlyric.has_content {
+        Some(parsed.tlyric.raw)
+    } else {
+        None
+    };
+    let lyrics = Lyrics {
+        track_id: path.to_string(),
+        plain: None,
+        synced,
+        source: LyricsSource::Netease,
+        fetched_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        lrclib_id: None,
+    };
+    netease_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_string(), lyrics.clone());
+    Ok(Some(lyrics))
 }
 
 /// Récupère les paroles d'un morceau via son chemin de fichier audio.
@@ -36,6 +87,11 @@ pub async fn get_lyrics(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<Option<Lyrics>, String> {
+
+    // 0. Morceau en ligne : pas de fichier en base, on demande ses paroles au service.
+    if let Some(found) = netease_lyrics(&path).await? {
+        return Ok(Some(found));
+    }
 
     // 1. Lookup file_id via path (requête scalaire)
     let file_id = find_file_id_by_path(&state.pool, &path)
@@ -138,6 +194,11 @@ pub async fn refresh_lyrics(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<Option<Lyrics>, String> {
+    if netease_song_id(&path).is_some() {
+        netease_cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&path);
+        return get_lyrics(state, path).await;
+    }
+
     // On a besoin du track_id pour delete : même lookup que get_lyrics
     let file_id = find_file_id_by_path(&state.pool, &path)
         .await

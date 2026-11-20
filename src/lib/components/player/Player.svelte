@@ -18,6 +18,7 @@ import StatusBar from "#lib/components/ui/statusbar/StatusBar.svelte";
 import { couleurMorceau } from "#lib/stores/player/trackColor.store";
 import { get } from "svelte/store";
 import { locateOne, trackLink, artistLink, albumLink, yearLink, type TrackLocation } from "#lib/helper/library/trackLocation";
+import { playbackCover } from "#lib/helper/tools/playbackCover";
 import { goto } from "$app/navigation";
 import { settingsStore } from "#lib/stores/settings/settings.store";
 import { detectOS } from "#lib/helper/tools/osDetection";
@@ -44,7 +45,9 @@ const enAttente = $derived(isPlaying && !!$player?.isPreparing);
 const duration = $derived($player?.duration ?? 0);
 const jsPosition = $derived($player?.jsPosition ?? 0);
 const jsPositionPercent = $derived(duration ? Math.min(100, Math.max(0, (jsPosition / duration) * 100)) : 0);
-const coverSrc = $derived(audioTags?.attached_images?.[0]?.image_src ?? "/images/no-cd.png");
+const coverSrc = $derived(
+  playbackCover($queueState.tracks[$queueState.currentIndex]?.cover, audioTags?.attached_images?.[0]?.image_src),
+);
 
 const annee = $derived(audioTags?.year ? dateToYear(audioTags.year) : "");
 

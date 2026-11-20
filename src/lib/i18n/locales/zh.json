@@ -472,5 +472,9 @@
     "play_all": "播放全部",
     "invalid_uid": "请输入数字形式的网易云用户 ID。",
     "detail_hint": "点击歌曲即开始播放，并把整份歌单加入队列。"
+  },
+  "mini": {
+    "src_netease": "网易云音乐"
   }
+
 }

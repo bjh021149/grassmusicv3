@@ -11,6 +11,8 @@ pub enum LyricsSource {
     Lrclib,
     Manual,
     Server,
+    /// 网易在线曲目：歌词来自网易 `/lyric/new`，不写库（逻辑路径不是 library_tracks.id）。
+    Netease,
     None,
 }
 
