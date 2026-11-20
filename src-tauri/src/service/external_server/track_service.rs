@@ -1,7 +1,9 @@
 //! Fiche d'un morceau distant pour le lecteur : tirée de la base, remplie à la synchronisation.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sqlx::SqlitePool;
 
@@ -20,7 +22,93 @@ use crate::service::external_server::sync_service::audio_format;
 const PREBUFFER: u64 = 256 * 1024;
 
 pub fn is_remote(path: &str) -> bool {
-    path.starts_with(crate::core::remote::SCHEME)
+    path.starts_with(crate::core::remote::SCHEME) || crate::core::remote::is_netease(path)
+}
+
+/// `netease://<id>/<titre>` → identifiant chiffré. Rien d'autre ne doit être
+/// requis du chemin : le nom n'est qu'un libellé pour l'UI et le cache.
+fn netease_id(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(crate::core::remote::NETEASE_SCHEME)?;
+    let id = rest.split('/').next()?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+#[derive(Clone)]
+struct NeteaseStream {
+    url: String,
+    ext: String,
+    /// 直链有有效期；过期后重新问一次，别拿失效地址去下载。
+    expires_at: u64,
+}
+
+/// 该服务上 `excellent` 一律回 `url: null`（实测 5/5 首如此），而 Flutter
+/// 客户端默认 `hires`。按从这里到低逐档回退，取第一个真正带 URL 的档位。
+const NETEASE_LEVELS: [&str; 5] = ["hires", "lossless", "excellent", "higher", "standard"];
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// L'URL CDN est demandée une seule fois : `open_file` (fiche technique) et
+/// `prepare` (téléchargement) partagent le même résultat, y compris le format.
+fn netease_urls() -> &'static Mutex<HashMap<String, NeteaseStream>> {
+    static URLS: OnceLock<Mutex<HashMap<String, NeteaseStream>>> = OnceLock::new();
+    URLS.get_or_init(Default::default)
+}
+
+async fn netease_stream(id: &str) -> Result<NeteaseStream, String> {
+    let now = now_secs();
+    if let Some(s) = netease_urls().lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned() {
+        if s.expires_at > now {
+            return Ok(s);
+        }
+    }
+    let client = crate::musicapi::commands::netease_client();
+    let mut last_reason = String::from("网易云未返回播放地址（是否需要会员？）");
+    for level in NETEASE_LEVELS {
+        let response = client.song_url(id, level).await?;
+        let Some(data) = response.get("data").and_then(|v| v.as_array()).and_then(|a| a.first()) else {
+            continue;
+        };
+        if let Some(url) = data.get("url").and_then(|v| v.as_str()).filter(|u| !u.is_empty()) {
+            let ext = data.get("type").and_then(|v| v.as_str()).filter(|e| !e.is_empty()).unwrap_or("mp3").to_string();
+            // 实测 `expi` 是「剩余秒数」（如 1200 = 20 分钟），不是绝对时间戳；
+            // 留 60 秒余量，缺字段时按一小时算。
+            let expires_at = data.get("expi").and_then(|v| v.as_u64())
+                .map(|secs| now + secs.saturating_sub(60))
+                .unwrap_or_else(|| now + 3600);
+            let stream = NeteaseStream { url: url.to_string(), ext, expires_at: expires_at.max(now + 60) };
+            netease_urls().lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), stream.clone());
+            return Ok(stream);
+        }
+        if let Some(msg) = data.get("msg").and_then(|v| v.as_str()).filter(|m| !m.is_empty()) {
+            last_reason = msg.to_string();
+        }
+    }
+    Err(last_reason)
+}
+
+/// Fiche technique d'un morceau lu depuis le CDN : tags de l'API, format du flux.
+async fn netease_audio_file(path: &str) -> Option<AudioFile> {
+    let id = netease_id(path)?;
+    let detail = crate::musicapi::commands::netease_client().song_detail(id).await.ok()?;
+    let song = detail.get("songs")?.as_array()?.first()?;
+    let text = |key: &str| song.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let nested = |group: &str| song.get(group).and_then(|v| v.as_array())
+        .and_then(|a| a.first()).and_then(|x| x.get("name")).and_then(|v| v.as_str()).map(str::to_string);
+    let mut tags = AudioTags::new();
+    tags.title = text("name");
+    tags.artist = nested("ar");
+    tags.album = nested("al");
+    let duration_ms = song.get("dt").and_then(|v| v.as_i64()).unwrap_or(0).max(0);
+    let stream = netease_stream(id).await.ok();
+    Some(AudioFile {
+        path: path.to_string(),
+        audio_format: audio_format(stream.as_ref().map(|s| s.ext.as_str())),
+        duration: duration_ms as f32 / 1000.0,
+        tags,
+        ..Default::default()
+    })
 }
 
 /// `remote://<serveur>/<album>/<morceau>` → (serveur, morceau).
@@ -108,7 +196,36 @@ pub(crate) async fn start_download(
 
 /// Prépare la lecture d'un morceau distant : gardé hors ligne, pris dans le cache, sinon téléchargé
 /// pendant l'écoute.
+/// Morceau Netease : même lecteur growing-file que les serveurs, mais la source
+/// est l'URL CDN que le client Netease vient de nous donner.
+async fn prepare_netease(logical: &str, path: &Path, wait: Wait) -> Result<(), String> {
+    let id = netease_id(logical).ok_or("chemin Netease invalide")?;
+    let stream = netease_stream(id).await?;
+    let file = stream::cache_dir().join("netease").join(format!("{id}.{}", stream.ext));
+    if file.exists() {
+        stream::touch(&file);
+        stream::register(path, file);
+        return Ok(());
+    }
+    let dl = download::start(&stream.url, file.clone(), None, |result| {
+        if result.is_ok() {
+            tauri::async_runtime::spawn_blocking(stream::prune);
+        }
+    });
+    stream::register(path, file);
+    let (min, timeout) = match wait {
+        Wait::Nothing => return Ok(()),
+        Wait::Start => (PREBUFFER, Duration::from_secs(30)),
+        Wait::Whole => (u64::MAX, Duration::from_secs(600)),
+    };
+    tokio::task::spawn_blocking(move || dl.wait_for(min, timeout)).await.map_err(|e| e.to_string())?
+}
+
 pub async fn prepare(pool: &SqlitePool, path: &Path, wait: Wait) -> Result<(), String> {
+    let Some(logical) = path.to_str() else { return Ok(()) };
+    if crate::core::remote::is_netease(logical) {
+        return prepare_netease(logical, path, wait).await;
+    }
     let Some(logical) = path.to_str().filter(|p| is_remote(p)) else { return Ok(()) };
     // Gardé hors ligne : jouable même serveur éteint.
     if let Some(file) = crate::service::external_server::offline_service::ready_file(pool, logical).await {
@@ -161,6 +278,9 @@ pub async fn server_lyrics(pool: &SqlitePool, path: &str, artist: &str, title: &
 
 /// `None` pour un chemin local ou un morceau inconnu de la base.
 pub async fn audio_file(pool: &SqlitePool, path: &str) -> Option<AudioFile> {
+    if crate::core::remote::is_netease(path) {
+        return netease_audio_file(path).await;
+    }
     if !is_remote(path) {
         return None;
     }

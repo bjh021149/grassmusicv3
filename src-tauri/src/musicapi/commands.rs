@@ -26,6 +26,12 @@ fn clients() -> &'static Clients {
     })
 }
 
+/// Client partagé avec la chaîne de lecture : un morceau `netease://` demande
+/// son URL CDN au moment où le lecteur l'ouvre (et pas seulement à la recherche).
+pub fn netease_client() -> &'static netease::NeteaseClient {
+    &clients().netease
+}
+
 /// Generate a 64-char lowercase hex id (two UUID v4 joined, no dashes).
 /// Required by /music/meta and /music/version.
 pub fn new_media_id() -> String {

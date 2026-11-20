@@ -2979,6 +2979,8 @@
     "playlist_create_failed": "The server couldn't create the playlist (unreachable?)."
   },
   "online":   {
+    "play": "Play",
+    "play_all": "Play all",
     "kicker": "ONLINE SOURCES",
     "title": "Online Music",
     "subtitle": "Search Netease, preview lyrics, sync to the cloud (AList + metadata index).",
@@ -3045,5 +3047,19 @@
     "stream_url": "Stream URL",
     "open_hint": "Audio decoding · {key}",
     "hint": "Press the shortcut again or Esc to close."
+  },
+  "nplaylist": {
+    "kicker": "NETEASE CLOUD",
+    "title": "My playlists",
+    "subtitle": "Browse cloud playlists; playing a song queues the whole list.",
+    "uid": "User ID",
+    "load": "Load",
+    "loading": "Loading...",
+    "empty": "No playlists. Check the user ID and the Netease service status.",
+    "tracks": "{n} songs",
+    "back": "Playlists",
+    "play_all": "Play all",
+    "invalid_uid": "Enter a numeric Netease user ID.",
+    "detail_hint": "Click a song to play it with the whole playlist queued."
   }
 }

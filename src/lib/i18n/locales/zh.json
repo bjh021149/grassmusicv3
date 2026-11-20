@@ -189,6 +189,8 @@
     "see_all": "查看全部结果"
   },
   "online": {
+    "play": "播放",
+    "play_all": "播放全部",
     "kicker": "在线音源",
     "title": "在线音乐",
     "subtitle": "搜索网易云、预览歌词、同步到云端（AList + 元数据索引）。",
@@ -456,5 +458,19 @@
     "stream_url": "流地址",
     "open_hint": "解码信息 · {key}",
     "hint": "再次按快捷键或按 Esc 关闭。"
+  },
+  "nplaylist": {
+    "kicker": "网易云音乐",
+    "title": "我的歌单",
+    "subtitle": "浏览云端歌单；点播一首即把整份歌单加入播放队列。",
+    "uid": "用户 ID",
+    "load": "加载",
+    "loading": "加载中…",
+    "empty": "没有歌单，请检查用户 ID 与网易服务状态。",
+    "tracks": "{n} 首",
+    "back": "歌单",
+    "play_all": "播放全部",
+    "invalid_uid": "请输入数字形式的网易云用户 ID。",
+    "detail_hint": "点击歌曲即开始播放，并把整份歌单加入队列。"
   }
 }

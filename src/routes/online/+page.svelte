@@ -7,6 +7,7 @@
   import { toasts } from "#lib/stores/ui/toast.store";
   import { musicApi, type ParsedLyric, type LyricTrack } from "#lib/services/musicapi";
   import KaraokeLyrics from "#lib/components/lyrics/KaraokeLyrics.svelte";
+  import { playNeteaseSongs } from "#lib/services/neteasePlay";
 
   type Song = {
     id: number;
@@ -323,7 +324,7 @@
       <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.85fr)] gap-6">
         <!-- 歌曲列表 -->
         <div class="min-w-0 flex flex-col gap-1">
-          {#each songs as s (s.id)}
+          {#each songs as s, i (s.id)}
             {@const mid = mediaIds[String(s.id)] ?? ""}
             <div class="group grid grid-cols-[22px_48px_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2 rounded-xl transition-colors hover:bg-(--rg-hover)">
               <input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)}
@@ -334,12 +335,18 @@
                 <span class="w-12 h-12 rounded-lg flex items-center justify-center bg-(--rg-s2) text-(--rg-mu)"><Icon icon="material-symbols:music-note-rounded" width="20" /></span>
               {/if}
               <div class="min-w-0">
-                <p class="text-[14px] font-semibold truncate text-(--rg-tx)" title={s.name}>{s.name}</p>
+                <button type="button" onclick={() => void playNeteaseSongs(songs, i)}
+                        class="block max-w-full text-[14px] font-semibold truncate text-left cursor-pointer text-(--rg-tx) hover:text-(--rg-gtx) hover:underline"
+                        title={$t("online.play")} aria-label={$t("online.play")}>{s.name}</button>
                 <p class="text-[12.5px] truncate text-(--rg-mu)">{[artistOf(s), albumOf(s)].filter(Boolean).join(" · ")}</p>
                 {#if mid}<p class="text-[10.5px] truncate text-(--rg-mu) font-mono" title={mid}>{mid.slice(0, 16)}…</p>{/if}
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-[12px] tabular-nums text-(--rg-mu) max-sm:hidden">{fmt(durationOf(s))}</span>
+                <button type="button" onclick={() => void playNeteaseSongs(songs, i)} title={$t("online.play")} aria-label={$t("online.play")}
+                        class="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-(--rg-g) text-(--rg-on-g) hover:brightness-110">
+                  <Icon icon="material-symbols:play-arrow-rounded" width="18" />
+                </button>
                 <button type="button" onclick={() => void openLyric(s)} title={$t("online.lyrics")} aria-label={$t("online.lyrics")}
                         class="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer text-(--rg-mu) hover:text-(--rg-tx) hover:bg-(--rg-s2)">
                   <Icon icon="material-symbols:lyrics-rounded" width="18" />

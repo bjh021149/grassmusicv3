@@ -92,7 +92,9 @@ pub fn export(tracks: &[PlaylistTrackView], dest: &Path) -> Result<(usize, usize
     let entries: Vec<M3uEntry> = tracks
         .iter()
         .filter_map(|t| {
-            let path = t.path.clone().filter(|p| !p.starts_with(crate::core::remote::SCHEME))?;
+            let path = t.path.clone().filter(|p| {
+                !p.starts_with(crate::core::remote::SCHEME) && !crate::core::remote::is_netease(p)
+            })?;
             let label = match (&t.artist_name, &t.title) {
                 (Some(a), Some(ti)) => format!("{a} - {ti}"),
                 (None, Some(ti)) => ti.clone(),

@@ -263,6 +263,17 @@ onMount(() => {
           <SidebarThumbnail couvertures={[]} couleur="#0ea5e9" icone="material-symbols:cloud-sync-rounded" />
         {/snippet}
       </SidebarRow>
+      <SidebarRow
+        titre={$t('nplaylist.title')}
+        sousTitre={$t('nplaylist.subtitle')}
+        {replie}
+        actif={pathname.startsWith('/online/playlists')}
+        onclick={() => nav('/online/playlists')}
+      >
+        {#snippet vignette()}
+          <SidebarThumbnail couvertures={[]} couleur="#a855f7" icone="material-symbols:library-music-rounded" />
+        {/snippet}
+      </SidebarRow>
       {#if podcastsActifs}
       <SidebarRow
         titre={$t('podcasts.title')}

@@ -20,6 +20,14 @@ pub struct RemotePlaylist {
 /// Préfixe des chemins de morceaux distants : `remote://<serveur>/<album>/<morceau>`.
 pub const SCHEME: &str = "remote://";
 
+/// Préfixe des morceaux diffusés depuis le CDN Netease, sans passer par AList :
+/// `netease://<id>/<titre>`. Même cache « téléchargé pendant l'écoute » que `remote://`.
+pub const NETEASE_SCHEME: &str = "netease://";
+
+pub fn is_netease(path: &str) -> bool {
+    path.starts_with(NETEASE_SCHEME)
+}
+
 /// Source d'un morceau : 0 pour « Cet ordinateur », sinon l'id de son serveur.
 pub fn source_of(path: &str) -> i64 {
     path.strip_prefix(SCHEME).and_then(|r| r.split('/').next()?.parse().ok()).unwrap_or(0)
