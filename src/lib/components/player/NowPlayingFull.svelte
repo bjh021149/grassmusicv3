@@ -10,10 +10,13 @@
   import { couleurMorceau } from "#lib/stores/player/trackColor.store";
   import PlayerProgressBar from "./PlayerProgressBar.svelte";
   import { closeNowPlaying, toggleDecodePanel } from "#lib/stores/ui/nowPlaying.store";
-  import { toggleLyricsPanel } from "#lib/stores/lyrics/lyricsPanel.store";
+  import InlineLyrics from "./InlineLyrics.svelte";
   import { displayTitle } from "#lib/helper/tools/stringTools";
   import { playbackCover } from "#lib/helper/tools/playbackCover";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
+
+  // 歌词与封面同层显示，顶部按钮切换显隐。
+  let showLyrics = $state(true);
 
   const audioFile = $derived($player?.audioFile);
   const tags = $derived(audioFile?.tags);
@@ -54,7 +57,7 @@
     </button>
     <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-(--lc-mu)">{$t("now_playing.kicker")}</span>
     <div class="ml-auto flex items-center gap-1">
-      <button type="button" class={ic} title={$t("player.lyrics")} aria-label={$t("player.lyrics")} onclick={toggleLyricsPanel}>
+      <button type="button" class="{ic} {showLyrics ? on : ''}" title={$t("player.lyrics")} aria-label={$t("player.lyrics")} aria-pressed={showLyrics} onclick={() => (showLyrics = !showLyrics)}>
         <Icon icon="material-symbols-light:lyrics-outline-rounded" width="22" />
       </button>
       <button type="button" class={ic} title={$t("decode.title")} aria-label={$t("decode.title")} onclick={toggleDecodePanel}>
@@ -63,18 +66,28 @@
     </div>
   </header>
 
-  <main class="flex-1 min-h-0 flex flex-col items-center justify-center gap-7 px-6">
-    <div
-      class="rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.35)] bg-(--lc-survol)"
-      style="width:min(38vh,22rem);height:min(38vh,22rem)"
-    >
-      <img src={cover} alt="" class="w-full h-full object-cover" />
+  <main class="flex-1 min-h-0 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-14 px-6 w-full max-w-[80rem] mx-auto">
+    <!-- 左：封面 + 曲目信息 -->
+    <div class="flex flex-col items-center gap-6 shrink-0">
+      <div
+        class="rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.35)] bg-(--lc-survol)"
+        style="width:min(38vh,22rem);height:min(38vh,22rem)"
+      >
+        <img src={cover} alt="" class="w-full h-full object-cover" />
+      </div>
+      <div class="text-center max-w-[22rem] min-w-0 px-2 w-full">
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight truncate">{hasTrack ? title : $t("player.no_track")}</h1>
+        {#if tags?.artist}<p class="mt-1.5 text-base font-medium text-(--lc-acc) truncate">{tags.artist}</p>{/if}
+        {#if tags?.album}<p class="mt-0.5 text-sm text-(--lc-mu) truncate">{tags.album}</p>{/if}
+      </div>
     </div>
-    <div class="text-center max-w-[44rem] min-w-0 px-2 w-full">
-      <h1 class="text-2xl sm:text-3xl font-bold tracking-tight truncate">{hasTrack ? title : $t("player.no_track")}</h1>
-      {#if tags?.artist}<p class="mt-1.5 text-base font-medium text-(--lc-acc) truncate">{tags.artist}</p>{/if}
-      {#if tags?.album}<p class="mt-0.5 text-sm text-(--lc-mu) truncate">{tags.album}</p>{/if}
-    </div>
+
+    <!-- 右：歌词，与封面同处一层。小屏降级为封面下方。 -->
+    {#if showLyrics}
+      <div class="w-full lg:w-auto lg:flex-1 lg:max-w-[42rem] h-[32vh] lg:h-full lg:max-h-[min(62vh,34rem)] min-h-0">
+        <InlineLyrics />
+      </div>
+    {/if}
   </main>
 
   <footer class="shrink-0 w-full max-w-[54rem] mx-auto px-6 pb-7 pt-2">

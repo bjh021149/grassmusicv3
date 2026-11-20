@@ -851,6 +851,8 @@ html, body {
 @property --ls { syntax: "<number>"; inherits: true; initial-value: 0; }
 .lecteur {
   --lc-acc: oklch(0.5 calc(0.14 * var(--ls)) var(--lh));
+  /* 歌词激活行：比强调色浅一档，正文深、高亮柔和不刺眼。 */
+  --lc-acc-soft: oklch(0.68 calc(0.13 * var(--ls)) var(--lh));
   --lc-play: oklch(0.55 calc(0.15 * var(--ls)) var(--lh)); --lc-play-tx: #ffffff;
   --lc-tx: #1a1c1a; --lc-tx2: #3d403c; --lc-mu: #5e625d; --lc-mu2: #8a8e88;
   --lc-ic: rgb(0 0 0 / 0.55); --lc-ic-fort: rgb(0 0 0 / 0.85); --lc-survol: rgb(0 0 0 / 0.05);
@@ -870,6 +872,7 @@ html, body {
 }
 .dark .lecteur {
   --lc-acc: oklch(0.8 calc(0.12 * var(--ls)) var(--lh));
+  --lc-acc-soft: oklch(0.88 calc(0.1 * var(--ls)) var(--lh));
   --lc-play: oklch(0.8 calc(0.12 * var(--ls)) var(--lh)); --lc-play-tx: oklch(0.18 calc(0.04 * var(--ls)) var(--lh));
   --lc-tx: #f4f6f5; --lc-tx2: #c9d0cc; --lc-mu: #848d88; --lc-mu2: #5f6863;
   --lc-ic: rgb(255 255 255 / 0.6); --lc-ic-fort: rgb(255 255 255 / 0.92); --lc-survol: rgb(255 255 255 / 0.06);
