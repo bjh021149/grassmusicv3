@@ -3036,6 +3036,14 @@
     "copied": "Copied",
     "no_track": "Nothing playing",
     "passthrough": "Passthrough (no conversion)",
+    "quality": "Bitrate · size",
+    "source": "Source",
+    "source_local": "Local file",
+    "source_radio": "Radio stream",
+    "source_online": "online",
+    "source_offline": "offline",
+    "stream_url": "Stream URL",
+    "open_hint": "Audio decoding · {key}",
     "hint": "Press the shortcut again or Esc to close."
   }
 }

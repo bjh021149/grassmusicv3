@@ -433,6 +433,9 @@
     "kicker": "正在播放",
     "expand": "展开全屏播放器"
   },
+  "radios": {
+    "reduced_short": "音质降低"
+  },
   "decode": {
     "title": "解码信息",
     "format": "音频格式",
@@ -444,6 +447,14 @@
     "copied": "已复制",
     "no_track": "未在播放",
     "passthrough": "直通（无转换）",
+    "quality": "码率 · 体积",
+    "source": "来源",
+    "source_local": "本地文件",
+    "source_radio": "电台流",
+    "source_online": "在线",
+    "source_offline": "离线",
+    "stream_url": "流地址",
+    "open_hint": "解码信息 · {key}",
     "hint": "再次按快捷键或按 Esc 关闭。"
   }
 }

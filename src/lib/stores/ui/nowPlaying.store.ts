@@ -17,6 +17,9 @@ export function toggleNowPlaying() {
   nowPlayingOpen.update((v) => !v);
 }
 
+export function openDecodePanel() {
+  decodePanelOpen.set(true);
+}
 export function closeDecodePanel() {
   decodePanelOpen.set(false);
 }

@@ -1,9 +1,7 @@
 <script lang="ts">
-import { volume } from "#lib/stores/player/volume.store";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import Icon from "@iconify/svelte";
 import LoadingRing from "#lib/components/ui/loader/LoadingRing.svelte";
-import { t, currentLocale } from "#lib/i18n";
+import { t } from "#lib/i18n";
 import PlayerProgressBar from "./PlayerProgressBar.svelte";
 import PlayerSoundBar from "./PlayerSoundBar.svelte";
 import { toggleQueuePanel } from "#lib/stores/queue/queueUi.store";
@@ -18,30 +16,20 @@ import { playerService } from "#lib/services/player/player.service";
 import { liked } from "#lib/stores/playlist/like.store";
 import StatusBar from "#lib/components/ui/statusbar/StatusBar.svelte";
 import { couleurMorceau } from "#lib/stores/player/trackColor.store";
-import { dsdLabel, formatBitrate, formatDsdRate, isDsdFormat } from "#lib/helper/tools/audioFormatTools";
-import { dlnaStatusStore } from "#lib/stores/dlna/dlna.store";
 import { get } from "svelte/store";
 import { locateOne, trackLink, artistLink, albumLink, yearLink, type TrackLocation } from "#lib/helper/library/trackLocation";
-import { playbackPipelineStore, pipelineMode } from "#lib/stores/player/playbackPipeline.store";
-import PipelineInfoPopover from "#lib/components/player/PipelineInfoPopover.svelte";
 import { goto } from "$app/navigation";
 import { settingsStore } from "#lib/stores/settings/settings.store";
 import { detectOS } from "#lib/helper/tools/osDetection";
-import { audioDevicesStore } from "#lib/stores/audio/audioDevices.store";
-import { networkIcon, networkPlayerStore } from "#lib/stores/audio/networkPlayer.store";
+import { networkPlayerStore } from "#lib/stores/audio/networkPlayer.store";
 import NetworkMenu from "#lib/components/player/NetworkMenu.svelte";
-import { openNowPlaying } from "#lib/stores/ui/nowPlaying.store";
-import { describeOutput } from "#lib/helper/audio/deviceLabel";
-import { TEINTE, CHAINE, fallbackMessage, readableRate } from "#lib/helper/audio/audioChain";
+import { openDecodePanel, openNowPlaying } from "#lib/stores/ui/nowPlaying.store";
+import { resolveShortcuts } from "#lib/config/shortcuts";
 import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
 import RadioPlayerBar from "./RadioPlayerBar.svelte";
 import PlaybackSpeedButton from "./PlaybackSpeedButton.svelte";
 import ChaptersButton from "./ChaptersButton.svelte";
 import { chapters, chapterAt } from "#lib/stores/podcast/chapters.store";
-import StatusDot from "#lib/components/ui/status/StatusDot.svelte";
-import { serverStore } from "#lib/stores/mediaServer/mediaServer.store";
-import { libraryStore } from "#lib/stores/library/library.store";
-import { remoteServerId } from "#lib/types/db/library/Library";
 
 const audioFile = $derived($player?.audioFile);
 const audioTags = $derived(audioFile?.tags);
@@ -63,11 +51,6 @@ const annee = $derived(audioTags?.year ? dateToYear(audioTags.year) : "");
 // Titre du tag, sinon nom de fichier (DSF/DFF sans DITI ni ID3).
 const trackTitle = $derived(displayTitle(audioTags?.title, $player?.pathFile, $t("common.unknown_title")));
 
-const surWindows = detectOS() === "windows";
-const wasapiConfigured = $derived($settingsStore.wasapi_exclusive === "true");
-const modeChaine = $derived(pipelineMode($playbackPipelineStore, $volume));
-let showPipelinePopover = $state(false);
-
 // ─── Fiche du morceau : titre, artiste et album mènent quelque part ───
 // Le chemin seul, pas `$player` : la boucle de progression relançait l'effet à chaque image.
 let lieu = $state<TrackLocation | null>(null);
@@ -85,90 +68,22 @@ $effect(() => {
   });
 });
 
-// ─── Ligne d'état ───
-const nombre = $derived(new Intl.NumberFormat($currentLocale, { maximumFractionDigits: 1 }));
-const khz = (hz: number) => `${nombre.format(hz / 1000)} kHz`;
-const format = $derived(
-  !audioFile ? null : isDsdFormat(audioFile.audio_format) ? dsdLabel(audioFile.sample_rate) : audioFile.audio_format?.toUpperCase() ?? null,
-);
-const frequence = $derived(
-  !audioFile?.sample_rate ? null : isDsdFormat(audioFile.audio_format) ? formatDsdRate(audioFile.sample_rate) : khz(audioFile.sample_rate),
-);
-// Fréquence réellement envoyée, seulement quand elle diffère de la source.
-const sortie = $derived.by(() => {
-  const pipe = $playbackPipelineStore;
-  if (!pipe || !audioFile?.sample_rate) return null;
-  const cible = pipe.intermediate_pcm_rate ?? pipe.output_sample_rate;
-  return cible && cible !== audioFile.sample_rate ? khz(cible) : null;
+// ─── Pied de carte ───
+// Format, décodage, sortie et chemin ne vivent plus ici : ils sont dans le panneau
+// de décodage, qu'on ouvre par le raccourci ou par le bouton du pied de carte.
+const mac = detectOS() === "macos";
+const toucheDecode = $derived.by(() => {
+  const liant = resolveShortcuts($settingsStore.shortcuts).showPipeline?.[0] ?? "Mod+I";
+  const touches = liant.split("+").map((p) =>
+    p === "Mod" ? (mac ? "⌘" : "Ctrl") : p === "Alt" ? (mac ? "⌥" : "Alt") : p === "Shift" ? (mac ? "⇧" : "Shift") : p,
+  );
+  return mac ? touches.join("") : touches.join("+");
 });
-const debitTaille = $derived(
-  [audioFile?.bitrate ? formatBitrate(audioFile.bitrate) : null,
-   audioFile?.file_size ? $t("player.size_mb").replace("{n}", String(Math.round(audioFile.file_size / 1024 / 1024))) : null]
-    .filter(Boolean).join(" · "),
-);
-
-// Morceau d'un serveur : son nom et son état à la place du chemin.
-const serveurDistant = $derived.by(() => {
-  const id = remoteServerId($player?.pathFile);
-  if (id == null) return null;
-  const name = $serverStore.servers.find((s) => s.id === id)?.name
-    ?? $libraryStore.libraries.find((l) => l.server_id === id)?.server_name ?? "";
-  return { id, name };
-});
-
-const cheminDecoupe = $derived.by(() => {
-  const p = $player?.pathFile ?? "";
-  const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
-  return { dossier: p.slice(0, i + 1), fichier: p.slice(i + 1) };
-});
-
-const chaine = $derived(modeChaine ? CHAINE[modeChaine] : null);
-// Sortie demandée non obtenue : la pastille porte un avertissement et le motif.
-const repli = $derived($playbackPipelineStore ? fallbackMessage($playbackPipelineStore, $t, (hz) => readableRate(hz, $currentLocale)) : null);
-
-// « 16 bit · 44,1 kHz » ; le DSD n'a qu'une fréquence.
-const qualite = $derived(
-  [audioFile?.bits_per_sample && !isDsdFormat(audioFile.audio_format) ? `${audioFile.bits_per_sample} bit` : null, frequence]
-    .filter(Boolean).join(" · "),
-);
-
-// Sortie réellement utilisée par la lecture, sinon celle choisie ; nom lisible.
-const nomSortie = $derived.by(() => {
-  const brut = $playbackPipelineStore?.device_name;
-  const d = $audioDevicesStore.devices.find((x) => (brut ? x.name === brut || x.displayName === brut : x.displayName === $audioDevicesStore.activeDisplayName));
-  // Nom WASAPI absent de la liste (« Haut-parleurs (3- Fosi Audio K7) ») : on le lit quand même.
-  return d ? describeOutput(d).nom : brut ? describeOutput({ name: brut }).nom : null;
-});
-
-// Marque LTR : le chemin tronqué par la gauche garde ses « \ » à leur place.
-const MARQUE = "\u200E";
 
 const pastille = "shrink-0 h-5.5 px-2 flex items-center gap-1.5 rounded-full whitespace-nowrap text-[10.5px] font-semibold border";
 // Service actif : pastille verte, voyant allumé.
 const voyant = "w-1.5 h-1.5 rounded-full bg-current shadow-[0_0_6px_currentColor]";
 const pastilleCliquable = "cursor-pointer transition-colors hover:border-current/50";
-
-let copie = $state(false);
-async function copyPath() {
-  const p = $player?.pathFile;
-  if (!p) return;
-  try {
-    await navigator.clipboard.writeText(p);
-    copie = true;
-    setTimeout(() => (copie = false), 1500);
-  } catch (e) {
-    console.error("[player] clipboard failed:", e);
-  }
-}
-
-/** « Révéler » plutôt qu'ouvrir : marche hors $HOME et ne lance jamais le fichier. */
-async function handleOpenPath(path: string) {
-  try {
-    await revealItemInDir(path);
-  } catch (e) {
-    console.error("Impossible d'ouvrir le dossier du morceau", e);
-  }
-}
 
 function handleSeek(percent: number) {
   if (duration) playerService.seekTo((percent / 100) * duration);
@@ -338,102 +253,31 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
     </div>
     {/if}
 
-    <!-- ─── Ligne d'état : qualité du son · fichier · chaîne et services ─── -->
-    <div class="flex items-center gap-2.5 h-8 pl-3 pr-2 rounded-b-[18px] text-[11px] text-(--lc-mu) border-t border-(--lc-statut-bd) bg-(--lc-statut)">
-      {#if $radioPlayer.station}
-        {@const st = $radioPlayer.station}
-        <!-- Radio : format et débit du flux, adresse de la station. -->
-        <div class="shrink-0 flex items-center gap-2 whitespace-nowrap">
-          {#if st.codec}<span class="h-5 px-1.5 flex items-center rounded-[5px] text-[10px] font-bold tracking-[0.06em] bg-(--lc-fmt-bg) text-(--lc-fmt-tx)">{st.codec}</span>{/if}
-          {#if $radioPlayer.bitrate}<span class="font-mono font-medium text-(--lc-tx)">{$radioPlayer.bitrate} kbit/s</span>{/if}
-          {#if st.reduced_quality}<span class="text-amber-600 dark:text-amber-400" title={$t("radios.reduced_quality")}>{$t("radios.reduced_short")}</span>{/if}
-        </div>
-        <span class="w-px h-3.5 shrink-0 bg-(--lc-trait) max-md:hidden"></span>
-        <span class="flex-1 min-w-0 truncate font-mono text-[10.5px] max-md:hidden" title={st.stream_url}>{st.stream_url}</span>
-      {:else if audioFile}
-        <div
-          role="group"
-          aria-label={$t("player.audio_chain")}
-          class="shrink-0 flex items-center gap-2 whitespace-nowrap cursor-help"
-          onmouseenter={() => (showPipelinePopover = true)}
-          onmouseleave={() => (showPipelinePopover = false)}
-        >
-          {#if format}
-            <span class="h-5 px-1.5 flex items-center rounded-[5px] text-[10px] font-bold tracking-[0.06em] bg-(--lc-fmt-bg) text-(--lc-fmt-tx)">{format}</span>
-          {/if}
-          {#if qualite}<span class="font-mono font-medium text-(--lc-tx)">{qualite}</span>{/if}
-          {#if sortie}<span class="font-mono text-amber-600 dark:text-amber-400">→ {sortie}</span>{/if}
-          {#if debitTaille}<span class="font-mono max-[1080px]:hidden">{debitTaille}</span>{/if}
-        </div>
-
-        <span class="w-px h-3.5 shrink-0 bg-(--lc-trait) max-md:hidden"></span>
-
-        <div class="group/chemin flex-1 min-w-0 overflow-hidden flex items-center gap-1 font-mono text-[10.5px] max-md:hidden">
-          {#if serveurDistant}
-          <span class="min-w-0 flex items-center gap-1.5 font-sans font-medium" title={$t("servers.streamed_from").replace("{name}", serveurDistant.name)}>
-            <Icon icon="material-symbols:cloud-outline-rounded" width="15" class="shrink-0 text-sky-600 dark:text-sky-400" />
-            <span class="truncate text-(--lc-tx2)">{serveurDistant.name}</span>
-            <StatusDot online={$serverStore.online[serveurDistant.id]} />
-          </span>
-          {:else}
-          <button type="button" class="min-w-0 flex items-center gap-1.5 cursor-pointer" title={$t("player.open_folder")} onclick={() => $player?.pathFile && handleOpenPath($player.pathFile)}>
-            <Icon icon="material-symbols-light:folder-open-outline-rounded" width="15" class="shrink-0 group-hover/chemin:text-(--lc-tx2)" />
-            <span class="lecteur-dossier min-w-0 shrink-[999] truncate group-hover/chemin:text-(--lc-tx2)">{MARQUE + cheminDecoupe.dossier + MARQUE}</span>
-            <!-- Le dossier s'efface d'abord, le nom se tronque ensuite. -->
-            <span class="min-w-8 truncate text-(--lc-tx2)" title={cheminDecoupe.fichier}>{cheminDecoupe.fichier}</span>
-          </button>
-          <button type="button" class="shrink-0 w-5.5 h-5.5 flex items-center justify-center rounded-md cursor-pointer opacity-0 group-hover/chemin:opacity-100 focus-visible:opacity-100 hover:bg-(--lc-survol) hover:text-(--lc-tx)"
-                  title={copie ? $t("player.path_copied") : $t("player.copy_path")} aria-label={$t("player.copy_path")} onclick={copyPath}>
-            <Icon icon={copie ? "material-symbols-light:check-rounded" : "material-symbols-light:content-copy-outline-rounded"} width="14" />
-          </button>
-          {/if}
-          {#if !isPlaying && $player?.trackId}
-            <button type="button" class="shrink-0 w-5.5 h-5.5 flex items-center justify-center rounded-md cursor-pointer hover:text-red-500 hover:bg-(--lc-survol)"
-                    title={$t("player.close_track")} aria-label={$t("player.close_track")} onclick={() => player.clearTrack($player.trackId as string)}>
-              <Icon icon="material-symbols-light:close-rounded" width="15" />
-            </button>
-          {/if}
-        </div>
-      {:else}
-        <span class="flex-1 pl-1 text-(--lc-mu2)">{$t("player.inactive")}</span>
-      {/if}
+    <!-- ─── Pied de carte : le détail (format, décodage, sortie, chemin) est dans le panneau ─── -->
+    <div class="flex items-center gap-2 h-8 pl-2.5 pr-2 rounded-b-[18px] text-[11px] text-(--lc-mu) border-t border-(--lc-statut-bd) bg-(--lc-statut)">
+      <button
+        type="button"
+        class="shrink-0 h-6 pl-1.5 pr-2 flex items-center gap-1.5 rounded-md cursor-pointer transition-colors hover:text-(--lc-tx) hover:bg-(--lc-survol)"
+        title={$t("decode.open_hint").replace("{key}", toucheDecode)}
+        aria-label={$t("decode.open_hint").replace("{key}", toucheDecode)}
+        onclick={openDecodePanel}
+      >
+        <Icon icon="material-symbols-light:info-outline-rounded" width="15" class="shrink-0" />
+        <span class="font-medium">{$t("decode.title")}</span>
+        <kbd class="h-4.5 px-1.5 flex items-center rounded-[5px] border border-(--lc-trait) bg-(--lc-survol) font-mono text-[9.5px] leading-none">{toucheDecode}</kbd>
+      </button>
 
       <div class="min-w-0 ml-auto flex items-center gap-1.5">
-        {#if chaine && !$networkPlayerStore.selected}
-          <button type="button" class="{pastille} {chaine.teinte} {pastilleCliquable}" title={repli ?? $t("pipeline.learn")} onclick={() => goto("/settings/guide")}>
-            {#if repli}
-              <Icon icon="material-symbols:warning-rounded" width="13" class="shrink-0 text-amber-600 dark:text-amber-400" />
-            {:else}
-              <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-            {/if}{$t(chaine.cle)}
-          </button>
-        {/if}
-        {#if $networkPlayerStore.selected}
-          <!-- Lecteur réseau : c'est lui qui décode, la chaîne locale ne s'applique pas. -->
-          <span class="{pastille} {TEINTE.vert} max-w-52 max-[1250px]:hidden" title="{$t('network_player.section')} · {$networkPlayerStore.selected.ip}">
-            <Icon icon={networkIcon($networkPlayerStore.selected)} width="14" class="shrink-0" /><span class="truncate">{$networkPlayerStore.selected.name}</span>
-          </span>
-        {:else if nomSortie}
-          <button type="button" class="{pastille} {TEINTE.bleu} {pastilleCliquable} max-w-44 max-[1250px]:hidden" title={$t("player.output")} onclick={() => goto("/settings/audio")}>
-            <Icon icon="material-symbols-light:speaker-outline-rounded" width="14" class="shrink-0" /><span class="truncate">{nomSortie}</span>
-          </button>
-        {/if}
-        {#if surWindows && wasapiConfigured && !$playbackPipelineStore?.repli && !$networkPlayerStore.selected}
-          <button type="button" class="{pastille} {TEINTE.vert} {pastilleCliquable}" title={$t("player.wasapi_on_short")} onclick={() => goto("/settings/audio")}>
-            <span class={voyant}></span>WASAPI
+        {#if !isPlaying && !$radioPlayer.station && $player?.trackId}
+          <button type="button" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md cursor-pointer hover:text-red-500 hover:bg-(--lc-survol)"
+                  title={$t("player.close_track")} aria-label={$t("player.close_track")} onclick={() => player.clearTrack($player.trackId as string)}>
+            <Icon icon="material-symbols-light:close-rounded" width="15" />
           </button>
         {/if}
         <NetworkMenu {pastille} {voyant} cliquable={pastilleCliquable} />
         <StatusBar />
       </div>
     </div>
-
-    <!-- Détail de la chaîne audio, posé sur le bord haut de la carte. -->
-    {#if showPipelinePopover && $playbackPipelineStore}
-      <div class="absolute bottom-full left-2 mb-2 z-50 pointer-events-none">
-        <PipelineInfoPopover info={$playbackPipelineStore} />
-      </div>
-    {/if}
   </div>
 </div>
 
