@@ -234,6 +234,8 @@
     "preview_seek": "调整预览进度"
   },
   "player": {
+    "like_song": "喜欢这首歌",
+    "unlike_song": "取消喜欢",
     "output_lost": "音频输出已断开",
     "output_fallback": "{lost} 无响应：播放已切换到 {device}。",
     "output_stopped": "{lost} 无响应：播放已停止。",

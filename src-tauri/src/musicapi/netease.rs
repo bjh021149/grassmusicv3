@@ -125,6 +125,36 @@ impl NeteaseClient {
         self.get("/login/status", vec![]).await
     }
 
+    /// Logged-in user id from `/login/status` -> `data.profile.userId`.
+    /// `login_status` has no top-level `code`, so it must not go through `ensure_code`.
+    pub async fn current_uid(&self) -> Option<u64> {
+        self.login_status().await.ok().and_then(|v| {
+            v.pointer("/data/profile/userId")
+                .and_then(|u| u.as_u64())
+                .or_else(|| v.pointer("/data/profile/userId").and_then(|u| u.as_str()).and_then(|s| s.parse().ok()))
+        })
+    }
+
+    /// Ids of the user's liked songs. Without `uid` the service uses the
+    /// logged-in cookie session (the reliable view); with `uid` it may be stale.
+    pub async fn liked_ids(&self, uid: Option<u64>) -> Result<Vec<u64>, String> {
+        let params = uid.map(|u| vec![("uid", u.to_string())]).unwrap_or_default();
+        let v = self.get("/likelist", params).await?;
+        let ids = v.get("ids").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+        Ok(ids.iter().filter_map(|x| x.as_u64()).collect())
+    }
+
+    /// Like / unlike a song. `like=true` adds the red heart, `false` removes it.
+    /// Endpoint contract matches the reference `NeteaseCloudMusicApi` `like` module
+    /// (`/api/radio/like`, POST weapi) exposed here as GET `/like?id=&like=`.
+    pub async fn set_like(&self, id: u64, like: bool) -> Result<Value, String> {
+        let v = self.get("/like", vec![
+            ("id", id.to_string()),
+            ("like", like.to_string()),
+        ]).await?;
+        Self::ensure_code(v)
+    }
+
     /// Login health check used by `music_status`.
     /// Download raw bytes from an arbitrary URL (audio / cover / external).
     /// Netease CDN direct links are plain HTTP and need no cookie, but we send

@@ -55,6 +55,12 @@ export const musicApi = {
     invoke<ParsedLyric>('netease_lyric_parsed', { id, durationMs }),
   playlistDetail: <T = any>(id: string) => invoke<T>('netease_playlist_detail', { id }),
   userPlaylists: <T = any>(uid: string) => invoke<T>('netease_user_playlists', { uid }),
+  /** Logged-in Netease uid, null if not logged in. */
+  currentUid: () => invoke<number | null>('netease_current_uid'),
+  /** Ids of liked songs; omit uid to use the logged-in session (reliable view). */
+  likedIds: (uid?: number | null) => invoke<number[]>('netease_liked_ids', { uid: uid ?? null }),
+  /** Like / unlike a song. */
+  setLike: (id: number, like: boolean) => invoke<any>('netease_set_like', { id, like }),
   /** Write a Netease song straight into the metadata index. */
   songToMeta: <T = any>(song: any, mediaId = '') =>
     invoke<T>('netease_song_to_meta', { song, mediaId }),

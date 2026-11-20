@@ -28,6 +28,7 @@ import { openDecodePanel, openNowPlaying } from "#lib/stores/ui/nowPlaying.store
 import { resolveShortcuts } from "#lib/config/shortcuts";
 import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
 import RadioPlayerBar from "./RadioPlayerBar.svelte";
+import LikeButton from "#lib/components/player/LikeButton.svelte";
 import PlaybackSpeedButton from "./PlaybackSpeedButton.svelte";
 import ChaptersButton from "./ChaptersButton.svelte";
 import { chapters, chapterAt } from "#lib/stores/podcast/chapters.store";
@@ -237,11 +238,16 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
           <PlaybackSpeedButton />
         {/if}
         {#if hasTrack && $player?.pathFile && !episode}
+          {#if $player.pathFile.startsWith("netease://")}
+            <!-- 网易在线曲目：红心走网易账号，与参考项目的 ♡/♥ 一致。 -->
+            <LikeButton class="{ib} favori" />
+          {:else}
           {@const aime = $liked.paths.has($player.pathFile)}
           <button type="button" class="favori {ib} {aime ? 'text-[#e2566a]! dark:text-[#ff7a88]!' : ''}" title={$t("player.like")} aria-label={$t("player.like")} aria-pressed={aime}
                   onclick={() => $player?.pathFile && liked.toggle($player.pathFile)}>
             <Icon icon={aime ? "material-symbols-light:favorite-rounded" : "material-symbols-light:favorite-outline-rounded"} width="22" />
-          </button>
+            </button>
+          {/if}
         {/if}
         <button type="button" class={ib} title={$t("player.queue")} aria-label={$t("player.queue")} onclick={toggleQueuePanel}>
           <Icon icon="material-symbols-light:queue-music-rounded" width="22" />

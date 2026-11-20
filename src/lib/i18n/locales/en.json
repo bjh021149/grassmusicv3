@@ -106,6 +106,8 @@
     "all_years": "All years"
   },
   "player": {
+    "like_song": "Like this song",
+    "unlike_song": "Remove from liked songs",
     "output_lost": "Audio output lost",
     "output_fallback": "{lost} is not responding: playback continues on {device}.",
     "output_stopped": "{lost} is not responding: playback stopped.",

@@ -11,6 +11,7 @@
   import PlayerProgressBar from "./PlayerProgressBar.svelte";
   import { closeNowPlaying, toggleDecodePanel } from "#lib/stores/ui/nowPlaying.store";
   import InlineLyrics from "./InlineLyrics.svelte";
+  import LikeButton from "./LikeButton.svelte";
   import { displayTitle } from "#lib/helper/tools/stringTools";
   import { playbackCover } from "#lib/helper/tools/playbackCover";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
@@ -57,6 +58,7 @@
     </button>
     <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-(--lc-mu)">{$t("now_playing.kicker")}</span>
     <div class="ml-auto flex items-center gap-1">
+      <LikeButton class="w-10 h-10 {ic}" />
       <button type="button" class="{ic} {showLyrics ? on : ''}" title={$t("player.lyrics")} aria-label={$t("player.lyrics")} aria-pressed={showLyrics} onclick={() => (showLyrics = !showLyrics)}>
         <Icon icon="material-symbols-light:lyrics-outline-rounded" width="22" />
       </button>

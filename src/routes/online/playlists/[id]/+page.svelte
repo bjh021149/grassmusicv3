@@ -8,6 +8,7 @@
   import { musicApi } from "#lib/services/musicapi";
   import { toasts } from "#lib/stores/ui/toast.store";
   import { coverOf, durationOf, playNeteaseSongs, type NeteaseSong } from "#lib/services/neteasePlay";
+  import LikeButton from "#lib/components/player/LikeButton.svelte";
 
   type CloudPlaylist = {
     id: number;
@@ -106,6 +107,7 @@
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[12px] tabular-nums text-(--rg-mu) max-sm:hidden">{fmt(durationOf(s))}</span>
+              <LikeButton songId={s.id} class="w-8 h-8 rounded-full hover:bg-(--rg-hover)" />
               <button type="button" onclick={() => void playNeteaseSongs(tracks, i)}
                       title={$t("online.play")} aria-label={$t("online.play")}
                       class="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-(--rg-g) text-(--rg-on-g) hover:brightness-110">

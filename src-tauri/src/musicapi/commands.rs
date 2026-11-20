@@ -108,6 +108,24 @@ pub async fn netease_user_playlists(uid: String) -> Result<Value, String> {
     clients().netease.user_playlists(&uid).await
 }
 
+/// Current logged-in Netease uid (null when not logged in).
+#[tauri::command]
+pub async fn netease_current_uid() -> Result<Option<u64>, String> {
+    Ok(clients().netease.current_uid().await)
+}
+
+/// Ids of liked songs. `uid=None` uses the logged-in cookie session.
+#[tauri::command]
+pub async fn netease_liked_ids(uid: Option<u64>) -> Result<Vec<u64>, String> {
+    clients().netease.liked_ids(uid).await
+}
+
+/// Like / unlike a song.
+#[tauri::command]
+pub async fn netease_set_like(id: u64, like: bool) -> Result<Value, String> {
+    clients().netease.set_like(id, like).await
+}
+
 // ── AList / OpenList ───────────────────────────────────────────────────────
 
 #[tauri::command]

@@ -102,6 +102,11 @@ $effect(() => {
 
 onMount(openExternalLinks);
 onMount(() => void loadVolume());
+// 网易红心：启动时拉取登录 uid 与喜欢列表（失败静默，不影响离线使用）。
+onMount(async () => {
+  const { loadLikedState } = await import("#lib/stores/netease/liked.store");
+  void loadLikedState();
+});
 
 onMount(preventShiftSelection);
 onMount(preventNativeContextMenu);
