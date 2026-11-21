@@ -2,7 +2,7 @@
 // Le niveau 500 est la couleur elle-même ; vide ou vert d'origine = palette d'origine.
 
 export const DEFAULT_ACCENT = "#22c55e";
-export const ACCENT_STORAGE_KEY = "rustmusic:accent";
+export const ACCENT_STORAGE_KEY = "grassmusic:accent";
 
 export const ACCENT_PRESETS = [
   { hex: "#22c55e", labelKey: "settings.accent_green" },

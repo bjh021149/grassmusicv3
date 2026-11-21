@@ -236,7 +236,7 @@ struct Comment {
 
 fn new_comment() -> Comment {
     Comment {
-        vendor: format!("RustMusic {}", env!("CARGO_PKG_VERSION")),
+        vendor: format!("GrassMusic {}", env!("CARGO_PKG_VERSION")),
         fields: Vec::new(),
     }
 }
@@ -599,7 +599,7 @@ mod tests {
     }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-flac-{tag}"));
+        let dir = std::env::temp_dir().join(format!("grassmusic-flac-{tag}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

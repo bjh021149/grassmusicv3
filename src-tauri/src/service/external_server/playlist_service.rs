@@ -1,5 +1,5 @@
 //! Playlists d'un serveur, importées et tenues à jour à chaque synchronisation : le serveur fait foi
-//! (sa boîte d'envoi vient d'être vidée). Ce qu'on y change dans RustMusic part par `feedback_service`.
+//! (sa boîte d'envoi vient d'être vidée). Ce qu'on y change dans GrassMusic part par `feedback_service`.
 
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -73,7 +73,7 @@ async fn upsert_local(pool: &SqlitePool, profil_id: i64, server_id: i64, p: &Rem
         None => PlaylistRepository::insert_from_server(&mut *tx, profil_id, server_id, p, COLOR, ICON).await?,
     };
 
-    // Morceaux connus de RustMusic, dans l'ordre ; les autres (et les doublons) mis de côté pour l'envoi.
+    // Morceaux connus de GrassMusic, dans l'ordre ; les autres (et les doublons) mis de côté pour l'envoi.
     let (mut tracks, mut extra): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     for song in &p.songs {
         match LibraryTrackRepository::find_id_by_path(&mut *tx, &song_path(server_id, song)).await? {
@@ -171,14 +171,14 @@ mod tests {
         let sid = ServerRepository::upsert(&pool, 1, "Démo", "demo", &crate::core::remote::Backend::Subsonic(server.clone()), &info).await.unwrap();
         sqlx::query("INSERT INTO library (id, profil_id, name, server_id) VALUES (5, 1, 'L', ?)").bind(sid).execute(&pool).await.unwrap();
 
-        // Deux morceaux connus de RustMusic, dans une playlist créée sur le serveur.
+        // Deux morceaux connus de GrassMusic, dans une playlist créée sur le serveur.
         let random = server.call("getRandomSongs", &[("size", "2")]).await.unwrap();
         let songs: Vec<RemoteSong> = random["randomSongs"]["song"].as_array().unwrap().iter().filter_map(parse_song).collect();
         for (i, s) in songs.iter().enumerate() {
             sqlx::query("INSERT INTO library_files (id, library_id, path, filename) VALUES (?, 5, ?, 'x')").bind(format!("f{i}")).bind(song_path(sid, s)).execute(&pool).await.unwrap();
             sqlx::query("INSERT INTO library_tracks (id, library_id, file_id, title, title_normalized) VALUES (?, 5, ?, 't', 't')").bind(format!("t{i}")).bind(format!("f{i}")).execute(&pool).await.unwrap();
         }
-        let name = format!("RustMusic essai {}", chrono::Utc::now().timestamp());
+        let name = format!("GrassMusic essai {}", chrono::Utc::now().timestamp());
         let created = server.call("createPlaylist", &[("name", &name), ("songId", &songs[0].id), ("songId", &songs[1].id)]).await.unwrap();
         let remote_id = id_of(&created["playlist"]["id"]).unwrap();
 
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(outbox, 0);
     }
 
-    // Essai réel Jellyfin (démo) : créée depuis RustMusic, importée, vidée d'un morceau, renommée, supprimée.
+    // Essai réel Jellyfin (démo) : créée depuis GrassMusic, importée, vidée d'un morceau, renommée, supprimée.
     #[tokio::test]
     #[ignore = "réseau"]
     async fn real_jellyfin_playlist_round_trip() {
@@ -221,7 +221,7 @@ mod tests {
             sqlx::query("INSERT INTO library_tracks (id, library_id, file_id, title, title_normalized) VALUES (?, 5, ?, 't', 't')").bind(format!("t{i}")).bind(format!("f{i}")).execute(&pool).await.unwrap();
         }
 
-        let name = format!("RustMusic essai {}", chrono::Utc::now().timestamp());
+        let name = format!("GrassMusic essai {}", chrono::Utc::now().timestamp());
         let remote_id = match create_on_server(&pool, sid, &name).await {
             Ok(id) => id,
             Err(e) => {
@@ -239,10 +239,10 @@ mod tests {
 
         sqlx::query("DELETE FROM playlist_items WHERE playlist_id = ? AND library_track_id = 't0'").bind(local).execute(&pool).await.unwrap();
         send_to(&pool, sid, &remote_id, Feedback::PlaylistSongs(local)).await;
-        sqlx::query("UPDATE playlists SET name = 'Renommée par RustMusic' WHERE id = ?").bind(local).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE playlists SET name = 'Renommée par GrassMusic' WHERE id = ?").bind(local).execute(&pool).await.unwrap();
         send_to(&pool, sid, &remote_id, Feedback::PlaylistInfo(local)).await;
         let back = j.playlists().await.unwrap().into_iter().find(|p| p.id == remote_id).unwrap();
-        assert_eq!((back.name.as_str(), back.songs.len()), ("Renommée par RustMusic", 1));
+        assert_eq!((back.name.as_str(), back.songs.len()), ("Renommée par GrassMusic", 1));
 
         send_to(&pool, sid, &remote_id, Feedback::PlaylistDelete).await;
         assert!(j.playlists().await.unwrap().iter().all(|p| p.id != remote_id));
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(outbox, 0);
     }
 
-    // Essai réel : playlist créée sur la démo depuis RustMusic, puis supprimée.
+    // Essai réel : playlist créée sur la démo depuis GrassMusic, puis supprimée.
     #[tokio::test]
     #[ignore = "réseau"]
     async fn real_demo_create_on_server() {
@@ -261,9 +261,9 @@ mod tests {
         sqlx::query("INSERT OR IGNORE INTO profil (id, name) VALUES (1, 'Socle')").execute(&pool).await.unwrap();
         let (server, info) = Server::connect("demo.navidrome.org", Auth::from_password("demo", "demo")).await.unwrap();
         let sid = ServerRepository::upsert(&pool, 1, "Démo", "demo", &crate::core::remote::Backend::Subsonic(server.clone()), &info).await.unwrap();
-        let id = create_on_server(&pool, sid, "RustMusic création").await.unwrap();
+        let id = create_on_server(&pool, sid, "GrassMusic création").await.unwrap();
         let got = server.call("getPlaylist", &[("id", &id)]).await.unwrap();
-        assert_eq!(got["playlist"]["name"].as_str(), Some("RustMusic création"));
+        assert_eq!(got["playlist"]["name"].as_str(), Some("GrassMusic création"));
         server.call("deletePlaylist", &[("id", &id)]).await.unwrap();
     }
 }

@@ -10,10 +10,11 @@ import { loadLibrary } from "#lib/services/library/library.service";
 import LibraryErrorLoading from "#lib/components/library/common/error/LibraryErrorLoading.svelte";
 import Icon from "@iconify/svelte";
 import LibraryHeader from "#lib/components/library/common/LibraryHeader.svelte";
+import LibrarySectionSwitch from "#lib/components/library/common/LibrarySectionSwitch.svelte";
 import ImportWelcome from "#lib/components/library/common/ImportWelcome.svelte";
 import PageState from "#lib/components/ui/layout/PageState.svelte";
 import { importAffiche } from "#lib/stores/library/importProgress.store";
-import { ongletCourant } from "#lib/config/libraryTabs";
+import { ongletCourant, dansGroupe } from "#lib/config/libraryTabs";
 import { invoke } from "@tauri-apps/api/core";
 import { libraryStore } from "#lib/stores/library/library.store";
 import { toasts } from "#lib/stores/ui/toast.store";
@@ -66,6 +67,14 @@ let { children } = $props();
 let isFocusedView = $derived(page.url.pathname.endsWith("/tags") || /^\/library\/\d+\/(albums|artists|tracks|years)\/[^/]+\/?$/.test(page.url.pathname));
 // Les pages de liste ont leur propre barre d'outils : pas de rangée de commandes vide au-dessus.
 const avecSaBarre = $derived(/^\/library\/\d+\/(albums|tracks|artists|genres|years|mixes|folders)\/?$/.test(page.url.pathname));
+
+// 曲目 / 艺术家 / 专辑 / 风格 = 同一个库的四个视角，顶栏只留一格「音乐库」，
+// 切换放在页内。只在这四个**列表页**出现：详情页有自己的返回栏，标签工坊不需要。
+const sectionCourante = $derived(ongletCourant(page.url.pathname));
+const vueGroupee = $derived(
+  /^\/library\/\d+\/(tracks|artists|albums|genres)\/?$/.test(page.url.pathname)
+  && dansGroupe(sectionCourante)
+);
 
 
 // Bibliothèque sans morceau et sans import en cours : les listes cèdent la place à l'import.
@@ -131,6 +140,9 @@ async function importer(chemins: string[]) {
   {:else}
   {#if !isFocusedView}
   <LibraryHeader {library} />
+  {#if vueGroupee && sectionCourante}
+    <LibrarySectionSwitch libraryId={libraryId} section={sectionCourante} />
+  {/if}
   {/if}
 
   <!-- Contenu (prend tout l'espace restant, scroll interne) -->

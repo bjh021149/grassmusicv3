@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::core::podcast::fetch::client;
 
 const API_VERSION: &str = "1.16.1";
-const CLIENT_NAME: &str = "RustMusic";
+const CLIENT_NAME: &str = "GrassMusic";
 
 /// Preuve d'identité envoyée à chaque requête ; le mot de passe lui-même n'est jamais gardé.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,7 +57,7 @@ pub struct ServerInfo {
     pub extensions: Vec<String>,
 }
 
-/// Un dossier musical du serveur : une bibliothèque côté RustMusic.
+/// Un dossier musical du serveur : une bibliothèque côté GrassMusic.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct MusicFolder {
     pub id: String,

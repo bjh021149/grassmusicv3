@@ -10,7 +10,7 @@ import { profilSelector } from "#lib/stores/profil/profil.store";
 import { importProgressStore } from "#lib/stores/library/importProgress.store";
 import { pickFolder, pickFiles } from "#lib/services/library/library.service";
 import { handleAddDirectory, handleAddFiles } from "#lib/actions/library/LibraryAction";
-import { ONGLETS_BIBLIOTHEQUE, rememberTab } from "#lib/config/libraryTabs";
+import { SECTIONS_BIBLIOTHEQUE, rememberTab } from "#lib/config/libraryTabs";
 import { errorMessage } from "#lib/helper/tools/errorTools";
 import type { Library } from "#lib/types/db/library/Library";
 
@@ -19,7 +19,7 @@ let { section: cleSection = null, library = null }: { section?: string | null; l
 const FORMATS = ["FLAC", "MP3", "M4A", "AAC", "OGG", "Opus", "WAV", "AIFF", "DSF", "DFF"];
 
 const existante = $derived(library ?? $libraryStore.librarySelected);
-const section = $derived(ONGLETS_BIBLIOTHEQUE.find((o) => o.key === cleSection && o.key !== "playlists") ?? null);
+const section = $derived(SECTIONS_BIBLIOTHEQUE.find((o) => o.key === cleSection && o.key !== "playlists") ?? null);
 
 let nom = $state("");
 let erreur = $state<string | null>(null);

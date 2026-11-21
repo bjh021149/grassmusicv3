@@ -2,34 +2,58 @@
 //! All clients are built from runtime config; state is stored per client in
 //! memory where relevant (e.g. AList token).
 
-use super::config::MusicApiConfig;
+use super::config::{self, MusicApiConfig};
 use super::{alist, lyric, metadata, netease};
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::sync::{Arc, RwLock};
+use tauri::State;
 
-/// Lazily-built shared clients. Config is loaded once at first use.
+use crate::entity::library::library_cache::LibraryCacheCreate;
+use crate::entity::playlist::playlist_source::PlaylistSourceUpsert;
+use crate::repository::library::library_cache_repository::LibraryCacheRepository;
+use crate::repository::playlist::playlist_source_repository::{
+    song_from_extra, write_tracks, PlaylistSourceRepository, PlaylistSourceTrackInput,
+};
+use crate::repository::playlist::track_liked_repository::{
+    TrackLikedRepository, ORIGIN_LOCAL, ORIGIN_REMOTE,
+};
+use crate::state::AppState;
+
+/// Shared clients. Held behind an Arc so a settings change can swap the whole
+/// bundle in one write — an in-flight request keeps its old Arc and finishes
+/// safely, while every later command sees the new credentials.
 struct Clients {
     netease: netease::NeteaseClient,
     alist: alist::AlistClient,
     metadata: metadata::MetadataClient,
 }
 
-fn clients() -> &'static Clients {
-    static C: OnceLock<Clients> = OnceLock::new();
-    C.get_or_init(|| {
-        let cfg = MusicApiConfig::load();
-        Clients {
-            netease: netease::NeteaseClient::new(cfg.netease),
-            alist: alist::AlistClient::new(cfg.alist),
-            metadata: metadata::MetadataClient::new(cfg.metadata),
-        }
+fn build_clients() -> Arc<Clients> {
+    let cfg = MusicApiConfig::load();
+    Arc::new(Clients {
+        netease: netease::NeteaseClient::new(cfg.netease),
+        alist: alist::AlistClient::new(cfg.alist),
+        metadata: metadata::MetadataClient::new(cfg.metadata),
     })
+}
+
+static CLIENTS: std::sync::OnceLock<RwLock<Arc<Clients>>> = std::sync::OnceLock::new();
+
+fn clients_slot() -> &'static RwLock<Arc<Clients>> {
+    CLIENTS.get_or_init(|| RwLock::new(build_clients()))
+}
+
+fn clients() -> Arc<Clients> {
+    clients_slot()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 /// Client partagé avec la chaîne de lecture : un morceau `netease://` demande
 /// son URL CDN au moment où le lecteur l'ouvre (et pas seulement à la recherche).
-pub fn netease_client() -> &'static netease::NeteaseClient {
-    &clients().netease
+pub fn netease_client() -> netease::NeteaseClient {
+    clients().netease.clone()
 }
 
 /// Generate a 64-char lowercase hex id (two UUID v4 joined, no dashes).
@@ -61,6 +85,83 @@ pub async fn music_status() -> Value {
     })
 }
 
+/// Current music-backend config for the settings screen. Secrets are masked.
+#[tauri::command]
+pub fn musicapi_get_config() -> Value {
+    config::public_view(&MusicApiConfig::load())
+}
+
+/// Merge a settings-screen patch into the raw config JSON.
+///
+/// `null` / missing secrets mean "keep the stored value"; `""` clears one.
+/// Kept as a pure function so the merge rules can be unit-tested without
+/// touching the real config file.
+fn apply_config_patch(raw: &mut Value, patch: &Value) -> Result<(), String> {
+    let is_url = |v: &str| {
+        let v = v.trim();
+        (v.starts_with("http://") || v.starts_with("https://"))
+            && v.len() > v.find("//").unwrap_or(0) + 2
+    };
+    let text = |group: &str, key: &str| -> Option<String> {
+        patch.get(group).and_then(|g| g.get(key)).and_then(|v| v.as_str()).map(str::to_string)
+    };
+
+    let mut changes = Vec::new();
+    for group in ["netease", "alist", "metadata"] {
+        if let Some(base) = text(group, "base_url") {
+            if !is_url(&base) {
+                return Err(format!("{group}.base_url must be an http(s) URL"));
+            }
+            changes.push((group.to_string(), "base_url".to_string(), base));
+        }
+    }
+    if let Some(v) = text("alist", "username") {
+        changes.push(("alist".into(), "username".into(), v));
+    }
+    for (group, key) in [("netease", "cookie"), ("alist", "password")] {
+        if let Some(v) = text(group, key) {
+            changes.push((group.to_string(), key.to_string(), v));
+        }
+    }
+    if let Some(root) = patch.get("music_root_path").and_then(|v| v.as_str()) {
+        if root.trim().is_empty() {
+            return Err("music_root_path cannot be empty".into());
+        }
+        changes.push(("_".into(), "music_root_path".into(), config::normalize_root(root)));
+    }
+
+    for (group, key, value) in changes {
+        if group == "_" {
+            raw["music_root_path"] = json!(value);
+        } else {
+            if !raw.get(&group).is_some_and(|v| v.is_object()) {
+                raw[&group] = json!({});
+            }
+            raw[&group][&key] = json!(value);
+        }
+    }
+    Ok(())
+}
+
+/// Persist settings and rebuild every client so the next request uses the new
+/// endpoints/credentials without restarting the app.
+#[tauri::command]
+pub fn musicapi_update_config(payload: Value) -> Result<Value, String> {
+    let mut raw = config::load_raw_value();
+    apply_config_patch(&mut raw, &payload)?;
+    config::write_raw_value(&raw)?;
+
+    *clients_slot()
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = build_clients();
+
+    // Stale CDN URLs and lyric payloads belong to the old configuration.
+    crate::service::external_server::track_service::clear_netease_urls();
+    crate::commands::tags::lyrics_command::clear_netease_lyrics();
+
+    Ok(config::public_view(&MusicApiConfig::load()))
+}
+
 // ── Netease ────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -71,6 +172,25 @@ pub async fn netease_search(keywords: String, kind: i64, limit: i64, offset: i64
 #[tauri::command]
 pub async fn netease_daily_songs() -> Result<Value, String> {
     clients().netease.daily_songs().await
+}
+
+/// Daily recommended playlists — powers the home cover wall.
+#[tauri::command]
+pub async fn netease_recommend_resource() -> Result<Value, String> {
+    clients().netease.recommend_resource().await
+}
+
+/// Public recommendation pool — fills the home cover wall when
+/// `/recommend/resource` returns too few items. No login required.
+#[tauri::command]
+pub async fn netease_personalized_playlist(limit: i64) -> Result<Value, String> {
+    clients().netease.personalized_playlist(limit).await
+}
+
+/// "Not interested" on a daily song; the reply contains the replacement song.
+#[tauri::command]
+pub async fn netease_recommend_dislike(id: u64) -> Result<Value, String> {
+    clients().netease.recommend_dislike(id).await
 }
 
 #[tauri::command]
@@ -114,6 +234,12 @@ pub async fn netease_current_uid() -> Result<Option<u64>, String> {
     Ok(clients().netease.current_uid().await)
 }
 
+/// Logged-in Netease display name and avatar (null when not logged in).
+#[tauri::command]
+pub async fn netease_login_profile() -> Result<Option<netease::NeteaseLoginProfile>, String> {
+    Ok(clients().netease.login_profile().await)
+}
+
 /// Ids of liked songs. `uid=None` uses the logged-in cookie session.
 #[tauri::command]
 pub async fn netease_liked_ids(uid: Option<u64>) -> Result<Vec<u64>, String> {
@@ -124,6 +250,542 @@ pub async fn netease_liked_ids(uid: Option<u64>) -> Result<Vec<u64>, String> {
 #[tauri::command]
 pub async fn netease_set_like(id: u64, like: bool) -> Result<Value, String> {
     clients().netease.set_like(id, like).await
+}
+
+// ── Netease likelist -> local "Liked tracks" ──────────────────────────────
+// The special playlist "我喜欢的音乐" (specialType=5) *is* the likelist. We
+// mirror it into track_liked as `netease://<id>/<name>` paths so the existing
+// Liked-tracks page shows/plays/removes them like any other liked song.
+
+/// `netease://<id>/<encoded title>` — same shape as the frontend `songPath()`,
+/// so a song liked here and one played from the playlist wall share one path.
+fn liked_song_path(id: u64, name: &str) -> String {
+    let encoded: String = name
+        .bytes()
+        .map(|b| match b {
+            // encodeURIComponent leaves A-Z a-z 0-9 - _ . ! ~ * ' ( ) intact.
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("netease://{id}/{encoded}")
+}
+
+/// Extract a song's display fields from `/song/detail` JSON.
+fn liked_song_meta(song: &Value) -> Option<(u64, String, String, String, Option<String>, f64)> {
+    let id = song.get("id")?.as_u64()?;
+    let name = song.get("name")?.as_str()?.to_string();
+    let artist = song
+        .get("ar")
+        .and_then(|a| a.as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.get("name").and_then(|n| n.as_str())).collect::<Vec<_>>().join(" / "))
+        .unwrap_or_default();
+    let album = song.get("al").and_then(|a| a.get("name")).and_then(|n| n.as_str()).unwrap_or("").to_string();
+    let cover = song
+        .get("al")
+        .and_then(|a| a.get("picUrl"))
+        .and_then(|p| p.as_str())
+        .map(|s| s.to_string());
+    let duration = song.get("dt").and_then(|d| d.as_f64()).unwrap_or(0.0) / 1000.0;
+    Some((id, name, artist, album, cover, duration))
+}
+
+/// Upsert one Netease song into `library_cache` + the catalog (`metadata` /
+/// `version`), and return `(path, library_cache_id)`.
+///
+/// 收藏一首歌就把它完整落库：`library_cache` 供 Liked tracks 列表显示，
+/// 三表（歌/专辑/歌手 + version.uri）供新目录消费。三表写失败只记日志 ——
+/// 收藏本身是用户动作，不该因为目录补写失败而失败。
+async fn cache_netease_song(
+    pool: &sqlx::SqlitePool,
+    song: &Value,
+) -> Result<(String, i64), String> {
+    let (id, name, artist, album, cover, duration) =
+        liked_song_meta(song).ok_or_else(|| "song/detail entry missing id/name".to_string())?;
+    let path = liked_song_path(id, &name);
+    let cache: LibraryCacheCreate = LibraryCacheCreate {
+        path: path.clone(),
+        title: Some(name),
+        artist: Some(artist),
+        album: Some(album),
+        album_artist: None,
+        year: None,
+        genre: None,
+        track_number: None,
+        disc_number: None,
+        duration: Some(duration),
+        bitrate: None,
+        bits_per_sample: None,
+        sample_rate: None,
+        channels: None,
+        audio_format: None,
+        mime_type: None,
+        file_size: None,
+        extra_tags: None,
+        thumbnail_path: cover,
+    };
+    let saved = LibraryCacheRepository::upsert_library_cache(pool, cache)
+        .await
+        .map_err(|e| format!("library_cache: {e}"))?;
+
+    let facts = crate::service::media::catalog_service::facts_from_netease_song(song, Some(path.clone()));
+    if let Err(e) = crate::service::media::catalog_service::upsert_song(pool, &facts).await {
+        log::warn!("[liked] catalog upsert failed for {path}: {e}");
+    }
+    Ok((path, saved.id))
+}
+
+/// Upsert one Netease song into `library_cache` + `track_liked`.
+/// `origin`: `ORIGIN_LOCAL`（本机点心）或 `ORIGIN_REMOTE`（likelist 同步）。
+async fn mirror_liked_song(
+    pool: &sqlx::SqlitePool,
+    profil_id: i64,
+    song: &Value,
+    rank: Option<i64>,
+    origin: &str,
+) -> Result<String, String> {
+    let (path, cache_id) = cache_netease_song(pool, song).await?;
+    TrackLikedRepository::insert_if_absent(pool, &path, profil_id, Some(cache_id), origin)
+        .await
+        .map_err(|e| format!("track_liked: {e}"))?;
+    // 云端顺序：「我喜欢的音乐」trackIds 的次序（最新红心在前）。
+    // 必须显式写：整表同步时 created_at 全在同一秒，排序靠它是指望不上的。
+    // 顺带把来源标成 remote —— 只有它才允许在下次对账时被删。
+    if let Some(rank) = rank {
+        TrackLikedRepository::set_rank(pool, &path, profil_id, rank)
+            .await
+            .map_err(|e| format!("track_liked rank: {e}"))?;
+    }
+    Ok(path)
+}
+
+/// 从 `netease://<id>/<title>` 取歌曲 id。
+pub(crate) fn netease_id_from_path(path: &str) -> Option<u64> {
+    path.strip_prefix("netease://")?.split('/').next()?.parse().ok()
+}
+
+/// 墓碑用的前缀：只到 id 段，标题编码变了也认得。
+fn netease_like_prefix(id: u64) -> String {
+    format!("netease://{id}/")
+}
+
+/// 某路径是否被本机取消过（`hidden` 是 `netease://<id>/` 前缀集合）。
+fn is_hidden(hidden: &std::collections::HashSet<String>, path: &str) -> bool {
+    hidden.iter().any(|prefix| path.starts_with(prefix.as_str()))
+}
+
+/// 对账：把账号 likelist 落到本地，删掉「服务端确认过但账号里已经没了」的行。
+///
+/// 两条不能破的约束：
+/// 1. `origin='local'` 的行（本机点的心、云端还没确认过）**永不删** ——
+///    离线或写失败时账号里没有它，删了就等于每次重启丢一次收藏。
+///    下次同步在 likelist 里看到它时 `set_rank` 会升成 remote，此后才归对账管。
+/// 2. 墓碑里的歌（本机取消过）即便账号 likelist 里还有也**不加回来**。
+///
+/// 返回 `(保留条数, 删除条数)`。
+pub(crate) async fn reconcile_liked(
+    pool: &sqlx::SqlitePool,
+    profil_id: i64,
+    songs: &[Value],
+) -> Result<(usize, u64), String> {
+    let hidden = TrackLikedRepository::hidden_like_prefixes(pool, profil_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut keep = std::collections::HashSet::new();
+    for (i, song) in songs.iter().enumerate() {
+        let Some((id, name, ..)) = liked_song_meta(song) else { continue };
+        if is_hidden(&hidden, &liked_song_path(id, &name)) {
+            continue;
+        }
+        keep.insert(
+            mirror_liked_song(pool, profil_id, song, Some(i as i64), ORIGIN_REMOTE).await?,
+        );
+    }
+    let removed = TrackLikedRepository::remove_stale_remote(pool, profil_id, &keep)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((keep.len(), removed))
+}
+
+/// 确保一首网易歌在本地有完整元数据（`library_cache` + 三表）。
+/// 已经缓存过就直接复用，否则按 path 里的 id 问 `/song/detail`。
+/// 网络失败返回 `None`：补元数据不该阻塞收藏/播放本身。
+pub(crate) async fn hydrate_netease_path(pool: &sqlx::SqlitePool, path: &str) -> Option<i64> {
+    let id = netease_id_from_path(path)?;
+
+    // 已经有封面就别再打网络：收藏、播放、历史刷新都会走到这里，
+    // 每首都问一次 /song/detail 会拖慢列表且无意义（注释与实现此前不符）。
+    if let Ok(Some(cache)) = LibraryCacheRepository::find_by_path(pool, path).await {
+        if cache.thumbnail_path.as_deref().is_some_and(|s| !s.is_empty()) {
+            return Some(cache.id);
+        }
+    }
+
+    let v = clients().netease.song_detail(&id.to_string()).await.ok()?;
+    let song = v.get("songs")?.as_array()?.first()?.clone();
+    cache_netease_song(pool, &song).await.ok().map(|(_, cache_id)| cache_id)
+}
+
+/// 本机取消收藏一首网易歌：删行 + 记墓碑 + 尽力通知账号（网络失败只记日志）。
+pub(crate) async fn forget_netease_like(pool: &sqlx::SqlitePool, profil_id: i64, path: &str) {
+    let Some(id) = netease_id_from_path(path) else { return };
+    let _ = TrackLikedRepository::hide_like(pool, &netease_like_prefix(id), profil_id).await;
+    let _ = clients().netease.set_like(id, false).await;
+}
+
+/// 本机重新收藏一首网易歌：清掉墓碑。
+pub(crate) async fn remember_netease_like(pool: &sqlx::SqlitePool, profil_id: i64, path: &str) {
+    let Some(id) = netease_id_from_path(path) else { return };
+    let _ = TrackLikedRepository::unhide_like(pool, &netease_like_prefix(id), profil_id).await;
+}
+
+/// Full sync: fetch the whole likelist and reconcile local `netease://` likes.
+///
+/// 只删「服务端确认过（origin=remote）且账号里已经没了」的行，本机点的心与
+/// 有墓碑的歌都不动 —— 取消红心的写可能失败/被缓存挡住，账号里的残留不该把它顶回来。
+/// 服务不可用/未登录则整体报错，本地表一行不动。
+#[tauri::command]
+pub async fn netease_sync_liked_tracks(
+    state: State<'_, AppState>,
+    profil_id: i64,
+) -> Result<Value, String> {
+    let songs = clients().netease.liked_songs().await?;
+    let (total, removed) = reconcile_liked(&state.pool, profil_id, &songs).await?;
+    Ok(json!({ "total": total, "removed": removed }))
+}
+
+/// Single-song local mirror for the ♥ button. `like=false` removes the row by
+/// id (title may differ in encoding) and leaves a tombstone so the next sync
+/// doesn't bring it back; `like=true` hydrates via `/song/detail`.
+#[tauri::command]
+pub async fn netease_like_track_local(
+    state: State<'_, AppState>,
+    profil_id: i64,
+    id: u64,
+    like: bool,
+) -> Result<Value, String> {
+    if like {
+        let v = clients().netease.song_detail(&id.to_string()).await?;
+        let song = v
+            .get("songs")
+            .and_then(|a| a.as_array())
+            .and_then(|a| a.first())
+            .ok_or_else(|| "song/detail returned no song".to_string())?;
+        // 展示字段随返回值一起给：前端要把它**直接插进 Liked tracks**，
+        // 不该再为一行新收藏去重读整张表。
+        let (_, name, artist, album, cover, duration) =
+            liked_song_meta(song).ok_or_else(|| "song/detail entry missing id/name".to_string())?;
+        let path = mirror_liked_song(
+            &state.pool,
+            profil_id,
+            song,
+            None,
+            ORIGIN_LOCAL,
+        )
+        .await?;
+        remember_netease_like(&state.pool, profil_id, &path).await;
+        Ok(json!({
+            "path": path.clone(),
+            "liked": true,
+            "track": {
+                "path": path,
+                "title": name,
+                "artist": artist,
+                "album": album,
+                "duration": duration,
+                "thumbnail_path": cover,
+            }
+        }))
+    } else {
+        // path is netease://<id>/<anything> — match on the id segment exactly.
+        let pattern = format!("netease://{id}/%");
+        // 先把会被删掉的 path 读出来：前端要拿它把那一行**就地**从 Liked tracks
+        // 摘掉，不该为了一个删除再重读整张表。
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM track_liked WHERE profil_id = ? AND path LIKE ?",
+        )
+        .bind(profil_id)
+        .bind(&pattern)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        let n = sqlx::query("DELETE FROM track_liked WHERE profil_id = ? AND path LIKE ?")
+            .bind(profil_id)
+            .bind(&pattern)
+            .execute(&state.pool)
+            .await
+            .map_err(|e| e.to_string())?
+            .rows_affected();
+        // 账号 likelist 里它还在 ⇒ 不记墓碑的话下次对账会长回来。
+        forget_netease_like(&state.pool, profil_id, &format!("netease://{id}/")).await;
+        Ok(json!({ "removed": n, "paths": paths, "liked": false }))
+    }
+}
+
+// ── Unified playlist directory (local + cloud) ─────────────────────────────
+// Cloud playlist *metadata* is synced into `playlist_sources` so it can be
+// pinned, cover-overridden and listed alongside local playlists. Tracks are
+// NOT fetched here: `netease_playlist_tracks` lazy-loads them on open.
+
+const PLAYLIST_KIND_NETEASE: &str = "netease";
+
+/// Sync the user's Netease playlists into the unified directory (metadata only).
+/// Returns the full directory so the UI can render from local state afterwards.
+#[tauri::command]
+pub async fn netease_sync_playlists(
+    state: State<'_, AppState>,
+    uid: String,
+) -> Result<Value, String> {
+    let v = clients().netease.user_playlists(&uid).await?;
+    let arr = v.get("playlist").and_then(|p| p.as_array()).ok_or_else(|| "user/playlist: no playlist array".to_string())?;
+
+    let mut count = 0i64;
+    for p in arr {
+        let remote_id = match p.get("id").and_then(|x| x.as_u64()) {
+            Some(id) => id.to_string(),
+            None => continue,
+        };
+        let name = p.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let track_count = p.get("trackCount").and_then(|x| x.as_u64()).unwrap_or(0) as i64;
+        let data = PlaylistSourceUpsert {
+            kind: PLAYLIST_KIND_NETEASE.to_string(),
+            remote_id: Some(remote_id),
+            name,
+            description: p.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()),
+            cover_url: p.get("coverImgUrl").and_then(|x| x.as_str()).map(|s| s.to_string()),
+            track_count,
+            extra: Some(p.to_string()),
+        };
+        PlaylistSourceRepository::upsert_remote(&state.pool, &data)
+            .await
+            .map_err(|e| format!("playlist_sources: {e}"))?;
+        count += 1;
+    }
+
+    let all = PlaylistSourceRepository::list(&state.pool, None)
+        .await
+        .map_err(|e| format!("playlist_sources list: {e}"))?;
+    Ok(json!({ "synced": count, "sources": all }))
+}
+
+/// List the unified playlist directory. `kind` filters by source when given.
+#[tauri::command]
+pub async fn playlist_sources_list(
+    state: State<'_, AppState>,
+    kind: Option<String>,
+) -> Result<Value, String> {
+    let all = PlaylistSourceRepository::list(&state.pool, kind.as_deref())
+        .await
+        .map_err(|e| format!("playlist_sources list: {e}"))?;
+    Ok(json!({ "sources": all }))
+}
+
+/// Resolve one directory row by its remote id (cloud playlist detail page).
+#[tauri::command]
+pub async fn playlist_source_by_remote(
+    state: State<'_, AppState>,
+    kind: String,
+    remote_id: String,
+) -> Result<Value, String> {
+    let found = PlaylistSourceRepository::find_by_remote(&state.pool, &kind, &remote_id)
+        .await
+        .map_err(|e| format!("playlist_source by remote: {e}"))?;
+    Ok(json!({ "source": found }))
+}
+
+/// Register every local playlist into the unified directory (`kind='local'`),
+/// so local and cloud playlists share one catalog. Idempotent.
+#[tauri::command]
+pub async fn playlist_sources_sync_local(
+    state: State<'_, AppState>,
+    profil_id: i64,
+) -> Result<Value, String> {
+    let locals = crate::repository::playlist::playlist_repository::PlaylistRepository::find_all_by_profile_id(
+        &state.pool, profil_id, None,
+    )
+    .await
+    .map_err(|e| format!("playlists: {e}"))?;
+
+    let mut count = 0i64;
+    for p in &locals {
+        PlaylistSourceRepository::register_local(
+            &state.pool,
+            p.id,
+            &p.name,
+            p.description.as_deref(),
+            p.cover.as_deref(),
+            p.track_count,
+        )
+        .await
+        .map_err(|e| format!("playlist_sources local: {e}"))?;
+        count += 1;
+    }
+    Ok(json!({ "registered": count }))
+}
+
+/// Pin / unpin a unified playlist in the sidebar.
+#[tauri::command]
+pub async fn playlist_source_pin(
+    state: State<'_, AppState>,
+    id: i64,
+    pinned: bool,
+) -> Result<Value, String> {
+    PlaylistSourceRepository::set_pin(&state.pool, id, pinned)
+        .await
+        .map_err(|e| format!("playlist_source pin: {e}"))?;
+    Ok(json!({ "id": id, "pinned": pinned }))
+}
+
+/// Override a playlist cover (local path/URL). `null` clears it back to remote cover.
+#[tauri::command]
+pub async fn playlist_source_set_cover(
+    state: State<'_, AppState>,
+    id: i64,
+    cover: Option<String>,
+) -> Result<Value, String> {
+    PlaylistSourceRepository::set_cover_override(&state.pool, id, cover.as_deref())
+        .await
+        .map_err(|e| format!("playlist_source cover: {e}"))?;
+    Ok(json!({ "id": id, "cover": cover }))
+}
+
+/// Lazy-load a cloud playlist's tracks into `playlist_source_tracks` on first
+/// open, then serve from local storage on subsequent opens. `force=true`
+/// refetches. Accepts either `source_id` (already-registered row) or
+/// `remote_id` (direct link): the latter registers the playlist first.
+/// Returns the song objects (with cover) so playback reuses them.
+#[tauri::command]
+pub async fn netease_playlist_tracks(
+    state: State<'_, AppState>,
+    source_id: Option<i64>,
+    remote_id: Option<String>,
+    force: Option<bool>,
+) -> Result<Value, String> {
+    // 定位 source：优先 id，其次 remote id，都没有就报错。
+    let mut source = if let Some(sid) = source_id {
+        sqlx::query_as::<_, crate::entity::playlist::playlist_source::PlaylistSource>(
+            "SELECT * FROM playlist_sources WHERE id = ?",
+        )
+        .bind(sid)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+    if source.is_none() {
+        if let Some(rid) = remote_id.as_deref() {
+            source = PlaylistSourceRepository::find_by_remote(&state.pool, PLAYLIST_KIND_NETEASE, rid)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // 已缓存且不强制刷新：直接读本地曲目。
+    if let Some(s) = &source {
+        if !force.unwrap_or(false)
+            && PlaylistSourceRepository::tracks_synced(&state.pool, s.id)
+                .await
+                .map_err(|e| e.to_string())?
+        {
+            let rows = PlaylistSourceRepository::list_tracks(&state.pool, s.id)
+                .await
+                .map_err(|e| e.to_string())?;
+            let songs: Vec<Value> = rows.iter().filter_map(|r| song_from_extra(r.extra.as_deref())).collect();
+            return Ok(json!({ "source_id": s.id, "cached": true, "source": s, "songs": songs }));
+        }
+    }
+
+    // 需要拉取：remote id 未知时从已登记的 source 取。
+    let rid = match remote_id.clone().or_else(|| source.as_ref().and_then(|s| s.remote_id.clone())) {
+        Some(r) => r,
+        None => return Err("playlist source has no remote id".to_string()),
+    };
+    let v = clients().netease.playlist_detail(&rid).await?;
+    let pl = v.get("playlist").ok_or_else(|| "playlist/detail: no playlist".to_string())?;
+    let tracks = pl.get("tracks").and_then(|t| t.as_array()).ok_or_else(|| "playlist/detail: no tracks".to_string())?;
+
+    // 未登记（直接链接）时，先按详情补登记元数据。
+    let sid = match source.as_ref() {
+        Some(s) => s.id,
+        None => {
+            let data = PlaylistSourceUpsert {
+                kind: PLAYLIST_KIND_NETEASE.to_string(),
+                remote_id: Some(rid.clone()),
+                name: pl.get("name").and_then(|x| x.as_str()).unwrap_or(&rid).to_string(),
+                description: pl.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                cover_url: pl.get("coverImgUrl").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                track_count: pl.get("trackCount").and_then(|x| x.as_u64()).unwrap_or(tracks.len() as u64) as i64,
+                extra: Some(pl.to_string()),
+            };
+            PlaylistSourceRepository::upsert_remote(&state.pool, &data)
+                .await
+                .map_err(|e| format!("playlist_sources: {e}"))?
+                .id
+        }
+    };
+
+    let mut input = Vec::with_capacity(tracks.len());
+    for (i, song) in tracks.iter().enumerate() {
+        let (id, name, artist, album, cover, duration) = match liked_song_meta(song) {
+            Some(m) => m,
+            None => continue,
+        };
+        input.push(PlaylistSourceTrackInput {
+            path: liked_song_path(id, &name),
+            sort_index: i as i64,
+            title: Some(name),
+            artist: Some(artist),
+            album: Some(album),
+            cover_url: cover,
+            duration: Some(duration),
+            extra: Some(song.to_string()),
+        });
+    }
+    let total = input.len() as i64;
+    write_tracks(&state.pool, sid, &input).await.map_err(|e| format!("playlist_source tracks: {e}"))?;
+
+    // 统一媒体模型：歌单本身登记成 playlist 行（名字 / 简介 / 封面 / 有序曲目 id）。
+    // 曲目 id 由名称直接算出来，**不**在这里逐首写 song 行 ——
+    // 一个千首歌单意味着几千次写入，打开页面会明显卡顿；
+    // 单曲的 metadata + version 在真正播放时由 `catalog_service::ensure_for_path` 懒补。
+    let track_media_ids: Vec<String> = tracks
+        .iter()
+        .map(|song| {
+            let facts = crate::service::media::catalog_service::facts_from_netease_song(song, None);
+            crate::core::media_id::song_id(&facts.name, &facts.album_name, &facts.singer_name)
+        })
+        .filter(|id| !id.is_empty())
+        .collect();
+    if let Some(pl_name) = pl.get("name").and_then(|x| x.as_str()) {
+        if let Ok(row) = crate::service::media::catalog_service::upsert_playlist(
+            &state.pool,
+            pl_name,
+            pl.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()),
+            pl.get("coverImgUrl").and_then(|x| x.as_str()).map(|s| s.to_string()),
+            &track_media_ids,
+        )
+        .await
+        {
+            // 打开歌单即算一次浏览。
+            let _ = crate::service::media::catalog_service::record_view(&state.pool, &row.media_id, 1).await;
+        }
+    }
+
+    let source_row = sqlx::query_as::<_, crate::entity::playlist::playlist_source::PlaylistSource>(
+        "SELECT * FROM playlist_sources WHERE id = ?",
+    )
+    .bind(sid)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let songs: Vec<Value> = input.iter().filter_map(|t| song_from_extra(t.extra.as_deref())).collect();
+    Ok(json!({ "source_id": sid, "cached": false, "total": total, "source": source_row, "songs": songs }))
 }
 
 // ── AList / OpenList ───────────────────────────────────────────────────────
@@ -197,11 +859,25 @@ pub async fn version_write(versions: Value) -> Result<Value, String> {
 /// Convenience: write a single Netease song's metadata, generating media_id if
 /// absent. Mirrors the Flutter "抓完 netease 后调用" flow.
 #[tauri::command]
-pub async fn netease_song_to_meta(song: Value, media_id: String) -> Result<Value, String> {
-    let mid = if media_id.is_empty() { new_media_id() } else { media_id };
+pub async fn netease_song_to_meta(
+    state: State<'_, AppState>,
+    song: Value,
+    media_id: Option<String>,
+) -> Result<Value, String> {
+    // 本地 catalog 与云端 meta 用同一套 id 规则；调用方不传时按歌名/专辑/歌手算。
+    let facts = crate::service::media::catalog_service::facts_from_netease_song(&song, None);
+    let mid = media_id
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| crate::core::media_id::song_id(&facts.name, &facts.album_name, &facts.singer_name));
+
     let mut record = song.clone();
     record["type"] = json!("song");
     record["media_id"] = json!(mid);
+
+    // 本地先落库（失败不影响云端写入），云端随后写。
+    crate::service::media::catalog_service::upsert_song(&state.pool, &facts)
+        .await
+        .map_err(|e| format!("local catalog: {e}"))?;
     clients().metadata.write_meta(record).await
 }
 
@@ -242,12 +918,6 @@ pub async fn flow_sync_songs(
     Ok(json!({ "total": total, "ok": ok, "failed": total - ok, "results": results }))
 }
 
-/// Generate a deterministic media id from a pure name (exposed for tooling).
-#[tauri::command]
-pub fn flow_media_id(name: String) -> String {
-    super::flow::media_id_from_name(&name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +927,167 @@ mod tests {
         let id = new_media_id();
         assert_eq!(id.len(), 64);
         assert!(id.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+    }
+
+    #[test]
+    fn config_patch_keeps_secrets_and_normalizes_root() {
+        let mut raw = json!({
+            "netease": { "base_url": "http://old:3000", "cookie": "MUSIC_U=secret" },
+            "alist": { "base_url": "http://old:5244", "username": "admin", "password": "old-pass" },
+            "music_root_path": "/nas/音乐"
+        });
+        let patch = json!({
+            "netease": { "base_url": "http://new:3000", "cookie": null },
+            "alist": { "base_url": "http://new:5244", "password": "" },
+            "music_root_path": "other/music/"
+        });
+        apply_config_patch(&mut raw, &patch).unwrap();
+        assert_eq!(raw["netease"]["base_url"], "http://new:3000");
+        // null secret means "unchanged"; empty string means "clear".
+        assert_eq!(raw["netease"]["cookie"], "MUSIC_U=secret");
+        assert_eq!(raw["alist"]["password"], "");
+        assert_eq!(raw["music_root_path"], "/other/music");
+    }
+
+    #[test]
+    fn config_patch_rejects_bad_url_without_mutating() {
+        let mut raw = json!({ "netease": { "base_url": "http://good:3000" } });
+        let err = apply_config_patch(&mut raw, &json!({ "netease": { "base_url": "ftp://bad" } }));
+        assert!(err.is_err());
+        assert_eq!(raw["netease"]["base_url"], "http://good:3000");
+    }
+
+    #[test]
+    fn liked_path_matches_encode_uri_component() {
+        // encodeURIComponent leaves A-Z a-z 0-9 - _ . ! ~ * ' ( ) intact and
+        // percent-encodes the rest as uppercase UTF-8 bytes.
+        assert_eq!(
+            liked_song_path(866018207, "走歌人18"),
+            "netease://866018207/%E8%B5%B0%E6%AD%8C%E4%BA%BA18"
+        );
+        assert_eq!(
+            liked_song_path(7, "Don't Stop (Now!)"),
+            "netease://7/Don't%20Stop%20(Now!)"
+        );
+    }
+
+    /// 真实迁移跑在内存库上：schema 与线上一致，测试不会因为手抄表结构而失真。
+    async fn pool() -> sqlx::SqlitePool {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./SQL/").run(&pool).await.expect("migrations");
+        pool
+    }
+
+    fn song(id: u64, name: &str) -> Value {
+        serde_json::json!({
+            "id": id,
+            "name": name,
+            "ar": [{"name": "某歌手"}],
+            "al": {"name": "某专辑", "picUrl": "http://p2.music.126.net/x.jpg"},
+            "dt": 200000u64
+        })
+    }
+
+    #[tokio::test]
+    async fn mirror_liked_song_inserts_once_and_removes_by_id() {
+        let pool = pool().await;
+        let one = serde_json::json!({
+            "id": 866018207u64,
+            "name": "走歌人18",
+            "ar": [{"name": "暗杠"}],
+            "al": {"name": "走歌人", "picUrl": "http://p2.music.126.net/x.jpg"},
+            "dt": 315000u64
+        });
+
+        let p1 = mirror_liked_song(&pool, 1, &one, None, ORIGIN_LOCAL).await.unwrap();
+        let p2 = mirror_liked_song(&pool, 1, &one, None, ORIGIN_LOCAL).await.unwrap();
+        assert_eq!(p1, p2, "same song must map to one stable path");
+
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track_liked WHERE profil_id = 1")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(rows, 1, "mirror is idempotent (no duplicate on re-sync)");
+
+        let (title, cover, dur): (String, Option<String>, f64) = sqlx::query_as(
+            "SELECT lc.title, lc.thumbnail_path, lc.duration FROM track_liked tl JOIN library_cache lc ON lc.id = tl.library_cache_id WHERE tl.path = ?"
+        ).bind(&p1).fetch_one(&pool).await.unwrap();
+        assert_eq!(title, "走歌人18");
+        assert_eq!(cover.as_deref(), Some("http://p2.music.126.net/x.jpg"));
+        assert!((dur - 315.0).abs() < 0.001, "dt ms -> seconds");
+
+        // 收藏一首歌同时也进了新三表（metadata / version），不是只有老表。
+        let versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM version WHERE uri = ?")
+            .bind(&p1).fetch_one(&pool).await.unwrap();
+        assert_eq!(versions, 1, "version.uri 指向同一个 path");
+        let meta: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM metadata WHERE name = '走歌人18'")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(meta, 1, "metadata 里有这首歌");
+
+        // unlike by id matches the netease://<id>/ prefix regardless of title encoding.
+        let pattern = format!("netease://{}/%", 866018207u64);
+        let removed = sqlx::query("DELETE FROM track_liked WHERE profil_id = 1 AND path LIKE ?")
+            .bind(&pattern).execute(&pool).await.unwrap().rows_affected();
+        assert_eq!(removed, 1, "unlike removes exactly the one mirrored row");
+    }
+
+    /// 顺序 = 同步顺序（最新在前），而不是 created_at ——
+    /// 整表同步会把 created_at 写成同一秒，靠它排序等于没排序。
+    #[tokio::test]
+    async fn liked_order_follows_sync_rank() {
+        let pool = pool().await;
+
+        // likelist 顺序：最新红心的在最前。
+        mirror_liked_song(&pool, 1, &song(3, "最新"), Some(0), ORIGIN_REMOTE).await.unwrap();
+        mirror_liked_song(&pool, 1, &song(2, "中间"), Some(1), ORIGIN_REMOTE).await.unwrap();
+        mirror_liked_song(&pool, 1, &song(1, "最早"), Some(2), ORIGIN_REMOTE).await.unwrap();
+
+        let rows = crate::repository::playlist::track_liked_repository::TrackLikedRepository::find_all_by_profile(
+            &pool, 1, Some(0),
+        ).await.unwrap();
+        let titres: Vec<&str> = rows.iter().map(|r| r.title.as_deref().unwrap_or("")).collect();
+        assert_eq!(titres, vec!["最新", "中间", "最早"], "按同步顺序显示，最新在前");
+
+        // 再同步一次不会打乱顺序。
+        mirror_liked_song(&pool, 1, &song(3, "最新"), Some(0), ORIGIN_REMOTE).await.unwrap();
+        let again = crate::repository::playlist::track_liked_repository::TrackLikedRepository::find_all_by_profile(
+            &pool, 1, Some(0),
+        ).await.unwrap();
+        let titres: Vec<&str> = again.iter().map(|r| r.title.as_deref().unwrap_or("")).collect();
+        assert_eq!(titres, vec!["最新", "中间", "最早"], "重复同步保持顺序");
+    }
+
+    /// 对账的三条铁律：本机点的心不删、墓碑不复活、账号里没了的才删。
+    #[tokio::test]
+    async fn reconcile_keeps_local_hearts_and_honours_tombstones() {
+        let pool = pool().await;
+
+        // 本机点心（服务端没记）—— 账号 likelist 里永远不会有它。
+        let local_path = mirror_liked_song(&pool, 1, &song(900, "本机点心"), None, ORIGIN_LOCAL).await.unwrap();
+        // 之前同步过、但账号里已经取消了的一首。
+        mirror_liked_song(&pool, 1, &song(901, "账号里没了"), Some(9), ORIGIN_REMOTE).await.unwrap();
+        // 本机取消过的一首（墓碑）—— 账号 likelist 里它还在。
+        TrackLikedRepository::hide_like(&pool, &netease_like_prefix(902), 1).await.unwrap();
+
+        // 账号当前 likelist：902（被本机取消过）+ 903（新红心）。
+        let likelist = vec![song(902, "本机取消过"), song(903, "新红心")];
+        let (total, removed) = reconcile_liked(&pool, 1, &likelist).await.unwrap();
+        assert_eq!(removed, 1, "只删「账号里没了」的那一条");
+        assert_eq!(total, 1, "只加回没被取消过的那一条");
+
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM track_liked WHERE profil_id = 1 ORDER BY COALESCE(sort_rank, id)",
+        ).fetch_all(&pool).await.unwrap();
+        assert!(paths.contains(&local_path), "本机点心必须留着");
+        assert_eq!(paths.len(), 2, "本机点心 + 新红心，共两条");
+        assert!(paths.iter().any(|p| p.starts_with("netease://903/")), "新红心入库");
+        assert!(!paths.iter().any(|p| p.starts_with("netease://901/")), "账号里没了的被删");
+        assert!(!paths.iter().any(|p| p.starts_with("netease://902/")), "墓碑不许复活");
+
+        // 用户重新点 902 的心 ⇒ 墓碑清掉，下次对账能加回来。
+        TrackLikedRepository::unhide_like(&pool, &netease_like_prefix(902), 1).await.unwrap();
+        let (_, again) = reconcile_liked(&pool, 1, &likelist).await.unwrap();
+        assert_eq!(again, 0);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track_liked WHERE path LIKE 'netease://902/%'")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 1, "取消墓碑后能重新入库");
     }
 }

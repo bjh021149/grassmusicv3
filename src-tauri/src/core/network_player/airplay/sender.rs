@@ -178,7 +178,7 @@ pub fn attach(device: &AirplayDevice, track: Track) -> Result<u64, String> {
     });
     let streamer = Streamer::new(conn, shared.clone(), device.name.clone(), device.shows);
     let thread = std::thread::Builder::new()
-        .name("rustmusic-airplay".into())
+        .name("grassmusic-airplay".into())
         .spawn(move || streamer.run())
         .map_err(|e| e.to_string())?;
     *guard = Some(Engine { device_id: device.id.clone(), shared, thread: Some(thread) });

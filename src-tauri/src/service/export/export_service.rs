@@ -105,7 +105,7 @@ impl From<TrackRefRow> for ExportTrackRef {
 }
 
 /// Nature du fichier. Vérifiée à la relecture.
-pub const FORMAT: &str = "rustmusic-export";
+pub const FORMAT: &str = "grassmusic-export";
 /// Version du format d'export.
 pub const VERSION: u32 = 1;
 

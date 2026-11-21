@@ -18,13 +18,29 @@
   import VersionMarks from "#lib/components/ui/status/VersionMarks.svelte";
   import { activeServers, currentSource } from "#lib/stores/source/source.store";
   import { settingsStore } from "#lib/stores/settings/settings.store";
+  import { musicApi } from "#lib/services/musicapi";
+  import { playNeteaseSongs, withNeteaseCovers, coverOf, artistOf, albumOf, type NeteaseSong } from "#lib/services/neteasePlay";
+  import { withTimeout } from "#lib/helper/tools/asyncTools";
 
   let { query = $bindable('') }: { query?: string } = $props();
 
   let results: SearchResult[] = $state([]);
+  // 在线结果不写本地库：只在下拉里展示，点选时整组入队。
+  let onlineSongs: NeteaseSong[] = $state([]);
+
   // « Toutes les sources » : un même résultat local et serveur n'en fait qu'un (version préférée en tête).
   const hits = $derived(groupVersions(results, $libraryStore.libraries, $currentSource === "all" && $activeServers.length > 0,
     $settingsStore.duplicate_version === "server"));
+
+  type Entry =
+    | { kind: "local"; hit: SearchHit }
+    | { kind: "online"; song: NeteaseSong; index: number };
+
+  // 本地在前、在线在后；键盘导航与点击共用这一份扁平列表。
+  const entries = $derived.by((): Entry[] => [
+    ...hits.map((hit) => ({ kind: "local" as const, hit })),
+    ...onlineSongs.map((song, index) => ({ kind: "online" as const, song, index })),
+  ]);
 
   let loading = $state(false);
   let showDropdown = $state(false);
@@ -38,6 +54,8 @@
     if (debounceTimer) clearTimeout(debounceTimer);
     if (query.length < 2) {
       results = [];
+      onlineSongs = [];
+      loading = false;
       showDropdown = false;
       return;
     }
@@ -45,23 +63,42 @@
     debounceTimer = setTimeout(() => doSearch(), 200);
   }
 
-  async function doSearch() {
+  function doSearch() {
     const demande = query;
     if (demande.length < 2) return;
     loading = true;
-    try {
-      const r = await invoke<SearchResult[]>('search', { query: demande, limit: 10, profilId: $profilSelector.profilSelected?.id ?? 0, sourceId: $sourceFilter });
-      // Champ modifié ou vidé pendant la recherche : ce résultat n'est plus le bon.
-      if (demande !== query) return;
-      results = r;
-      showDropdown = results.length > 0;
-      selectedIndex = -1;
-    } catch (e) {
-      console.error('Search failed:', e);
-      if (demande === query) results = [];
-    } finally {
-      if (demande === query) loading = false;
-    }
+
+    // 本地先到先显示：在线服务不可用/超时不能把本地结果一起拖住。
+    void invoke<SearchResult[]>('search', {
+      query: demande, limit: 10,
+      profilId: $profilSelector.profilSelected?.id ?? 0,
+      sourceId: $sourceFilter,
+    })
+      .then((r) => {
+        if (demande !== query) return;
+        results = r;
+        selectedIndex = -1;
+        showDropdown = true;
+      })
+      .catch(() => { if (demande === query) results = []; })
+      .finally(() => { if (demande === query) loading = false; });
+
+    // 在线失败时静默降级为「仅本地」，不弹错打断输入。
+    void withTimeout(musicApi.search<any>(demande, 1, 8, 0), 2500)
+      .then((r) => {
+        if (demande !== query) return;
+        const list = (r as any)?.result?.songs;
+        onlineSongs = Array.isArray(list) ? list : [];
+        selectedIndex = -1;
+        showDropdown = true;
+        // 搜索结果不带封面 URL：异步写回歌曲对象，展示与播放共用同一份数据。
+        if (onlineSongs.length) {
+          void withNeteaseCovers(onlineSongs)
+            .then((enriched) => { if (demande === query) onlineSongs = enriched; })
+            .catch(() => {});
+        }
+      })
+      .catch(() => { if (demande === query) onlineSongs = []; });
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -69,14 +106,14 @@
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      selectedIndex = Math.min(selectedIndex + 1, hits.length - 1);
+      selectedIndex = Math.min(selectedIndex + 1, entries.length - 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       selectedIndex = Math.max(selectedIndex - 1, -1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (selectedIndex >= 0) {
-        handleResultClick(hits[selectedIndex]);
+      if (selectedIndex >= 0 && entries[selectedIndex]) {
+        handleEntryClick(entries[selectedIndex]);
       } else if (query.length >= 2) {
         // Aller à la page de résultats complète
         goto(`/search?q=${encodeURIComponent(query)}`);
@@ -84,6 +121,15 @@
       }
     } else if (e.key === 'Escape') {
       close();
+    }
+  }
+
+  function handleEntryClick(entry: Entry) {
+    if (entry.kind === "online") {
+      void playNeteaseSongs(onlineSongs, entry.index);
+      close();
+    } else {
+      handleResultClick(entry.hit);
     }
   }
 
@@ -121,7 +167,8 @@
   }
 
   function handleFocus() {
-    if (results.length > 0 && query.length >= 2) showDropdown = true;
+    // 无结果时也要展开：底部的「在线音乐工具」入口始终可达。
+    if (query.length >= 2) showDropdown = true;
   }
 
   function handleBlur() {
@@ -194,7 +241,7 @@
     {/if}
   </div>
 
-  <!-- Dropdown résultats -->
+  <!-- Dropdown résultats : local d'abord, puis les titres网易云. -->
   {#if showDropdown}
     <div class="absolute top-full left-0 right-0 mt-2 z-50
                 bg-white dark:bg-neutral-900
@@ -202,6 +249,11 @@
                 rounded-xl shadow-2xl shadow-black/20
                 overflow-hidden max-h-[400px] overflow-y-auto">
 
+      {#if hits.length}
+        <div class="px-4 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+          {$t("search.local_group")}
+        </div>
+      {/if}
       {#each hits as result, i (result.id + result.result_type)}
         <!-- Pas un <button> : les pastilles de version, cliquables, sont à l'intérieur. -->
         <div
@@ -253,17 +305,74 @@
         </div>
       {/each}
 
-      <!-- Voir tous les résultats -->
-      <button
-        class="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs
-               text-green-600 dark:text-green-400 font-medium
-               border-t border-neutral-200/60 dark:border-white/5
-               hover:bg-green-500/5 cursor-pointer transition-colors"
-        onclick={() => { goto(`/search?q=${encodeURIComponent(query)}`); close(); }}
-      >
-        <Icon icon="lucide:search" width="12" />
-        {$t("search.see_all")}
-      </button>
+      {#if !entries.length && !loading}
+        <p class="px-4 py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
+          {$t("search.no_result_for").replace("{query}", query)}
+        </p>
+      {/if}
+
+      {#if onlineSongs.length}
+        <div class="px-4 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400 dark:text-neutral-500
+                    border-t border-neutral-200/60 dark:border-white/5">
+          {$t("search.online_group")}
+        </div>
+      {/if}
+      {#each onlineSongs as song, i (song.id)}
+        {@const cover = coverOf(song)}
+        {@const actif = hits.length + i === selectedIndex}
+        <div
+          role="option"
+          tabindex="-1"
+          aria-selected={actif}
+          onkeydown={(e) => { if (e.key === 'Enter') handleEntryClick({ kind: "online", song, index: i }); }}
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer
+                 transition-colors duration-100
+                 {actif
+                   ? 'bg-green-500/10 dark:bg-green-500/15'
+                   : 'hover:bg-neutral-50 dark:hover:bg-white/5'}"
+          onclick={() => handleEntryClick({ kind: "online", song, index: i })}
+        >
+          {#if cover}
+            <img src={cover} alt="" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-neutral-100 dark:bg-neutral-800" />
+          {:else}
+            <div class="w-10 h-10 rounded-lg shrink-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+              <Icon icon="lucide:music" width="16" class="text-neutral-400" />
+            </div>
+          {/if}
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-neutral-800 dark:text-neutral-200 truncate">{song.name}</p>
+            <p class="text-xs text-neutral-500 dark:text-neutral-400 truncate">
+              {[artistOf(song), albumOf(song)].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded shrink-0
+                       bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            {$t("search.online_badge")}
+          </span>
+        </div>
+      {/each}
+
+      <!-- Voir tous les résultats / outils en ligne -->
+      <div class="flex border-t border-neutral-200/60 dark:border-white/5">
+        <button
+          class="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-xs
+                 text-green-600 dark:text-green-400 font-medium
+                 hover:bg-green-500/5 cursor-pointer transition-colors"
+          onclick={() => { goto(`/search?q=${encodeURIComponent(query)}`); close(); }}
+        >
+          <Icon icon="lucide:search" width="12" />
+          {$t("search.see_all")}
+        </button>
+        <button
+          class="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-xs
+                 text-neutral-500 dark:text-neutral-400 font-medium cursor-pointer transition-colors
+                 border-l border-neutral-200/60 dark:border-white/5 hover:bg-neutral-50 dark:hover:bg-white/5"
+          onclick={() => { goto("/online"); close(); }}
+        >
+          <Icon icon="material-symbols:cloud-sync-rounded" width="13" />
+          {$t("search.online_tool")}
+        </button>
+      </div>
     </div>
   {/if}
 </div>

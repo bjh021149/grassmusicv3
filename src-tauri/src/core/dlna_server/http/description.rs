@@ -69,12 +69,12 @@ fn build_device_description_xml(friendly_name: &str, uuid: &str) -> String {
   <device>
     <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
     <friendlyName>{name}</friendlyName>
-    <manufacturer>LaRevueGeeK</manufacturer>
-    <manufacturerURL>https://rustmusic.dev</manufacturerURL>
-    <modelDescription>RustMusic — HD Music Player &amp; Media Server</modelDescription>
-    <modelName>RustMusic Media Server</modelName>
+    <manufacturer>GrassMusic</manufacturer>
+    <manufacturerURL></manufacturerURL>
+    <modelDescription>GrassMusic — HD Music Player &amp; Media Server</modelDescription>
+    <modelName>GrassMusic Media Server</modelName>
     <modelNumber>1</modelNumber>
-    <modelURL>https://rustmusic.dev</modelURL>
+    <modelURL></modelURL>
     <serialNumber>1</serialNumber>
     <UDN>uuid:{uuid}</UDN>
     <dlna:X_DLNADOC xmlns:dlna="urn:schemas-dlna-org:device-1-0">DMS-1.50</dlna:X_DLNADOC>

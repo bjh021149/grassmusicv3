@@ -5,9 +5,10 @@ import DiscWatermark from "#lib/components/ui/deco/DiscWatermark.svelte";
 import { goto } from "$app/navigation";
 import { t } from "#lib/i18n";
 import { handleClickOpenDirectory } from "#lib/actions/player/PlayerAction";
-import { ONGLETS_BIBLIOTHEQUE } from "#lib/config/libraryTabs";
+import { ONGLETS } from "#lib/config/libraryTabs";
 
-const sections = ONGLETS_BIBLIOTHEQUE.filter((o) => o.key !== "playlists");
+// 与导航一致的入口（曲目/艺术家/专辑/风格已合并成「音乐库」），不再摆四个近似卡片。
+const sections = ONGLETS.filter((o) => o.key !== "playlists");
 
 const etapes = [
   { icone: "material-symbols:create-new-folder-outline-rounded", titre: "home_welcome.step1_title", desc: "home_welcome.step1_desc" },
@@ -68,9 +69,9 @@ const etapes = [
 <!-- ─── Sections à venir ─── -->
 <section class="flex flex-col gap-3 select-none">
   <h3 class="text-[13px] font-bold uppercase tracking-[0.08em] text-(--rg-mu2)">{$t("home_welcome.explore")}</h3>
-  <div class="grid grid-cols-2 @2xl:grid-cols-3 @5xl:grid-cols-6 gap-3">
+  <div class="grid grid-cols-2 @2xl:grid-cols-4 gap-3">
     {#each sections as s, i (s.key)}
-      <button type="button" onclick={() => goto(`/import?section=${s.key}`)}
+      <button type="button" onclick={() => goto(`/import?section=${s.key === "library" ? "tracks" : s.key}`)}
               class="fantome group flex flex-col gap-3 p-4 rounded-2xl text-left cursor-pointer
                      bg-(--rg-carte) border border-(--rg-bd) hover:border-(--rg-g)">
         <span class="flex items-center gap-2 text-(--rg-tx2) group-hover:text-(--rg-g) transition-colors">

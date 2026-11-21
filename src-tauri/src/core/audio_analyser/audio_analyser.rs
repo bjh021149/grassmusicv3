@@ -582,7 +582,7 @@ mod tests {
     use super::AudioAnalyser;
 
     fn dossier(nom: &str, fichiers: &[&str]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-pochette-{nom}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("grassmusic-pochette-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for f in fichiers {

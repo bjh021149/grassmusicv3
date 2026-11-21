@@ -287,7 +287,7 @@ impl PlaylistRepository {
         .await
     }
 
-    /// Morceaux du serveur absents de RustMusic (JSON), gardés pour le renvoi.
+    /// Morceaux du serveur absents de GrassMusic (JSON), gardés pour le renvoi.
     pub async fn set_remote_extra<'e, E>(exec: E, id: i64, extra: Option<&str>) -> Result<(), Error>
     where
         E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
@@ -317,7 +317,7 @@ impl PlaylistRepository {
         sqlx::query_as("SELECT server_id, remote_id FROM playlists WHERE id = ?").bind(id).fetch_optional(exec).await
     }
 
-    /// (serveur, morceaux du serveur absents de RustMusic en JSON).
+    /// (serveur, morceaux du serveur absents de GrassMusic en JSON).
     pub async fn server_and_extra<'e, E>(exec: E, id: i64) -> Result<Option<(Option<i64>, Option<String>)>, Error>
     where
         E: sqlx::Executor<'e, Database = sqlx::Sqlite>,

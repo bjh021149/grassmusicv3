@@ -109,6 +109,7 @@ pub mod window_geometry;
 pub mod system_detect;
 pub mod launch_args;
 pub mod media_controls;
+pub mod media_id;
 pub mod system_sleep;
 pub mod mix_variety;
 
@@ -139,9 +140,9 @@ pub mod dlna_server {
         pub mod sqlite_provider;
     }
 }
-/// Lecture sur un lecteur réseau (UPnP/DLNA) : RustMusic pilote l'appareil et lui sert les fichiers.
+/// Lecture sur un lecteur réseau (UPnP/DLNA) : GrassMusic pilote l'appareil et lui sert les fichiers.
 pub mod network_player {
-    /// AirPlay 1 (RAOP) : RustMusic décode et envoie le son à l'appareil.
+    /// AirPlay 1 (RAOP) : GrassMusic décode et envoie le son à l'appareil.
     pub mod airplay {
         pub mod alac;
         pub mod crypto;

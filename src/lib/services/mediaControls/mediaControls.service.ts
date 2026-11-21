@@ -49,7 +49,7 @@ function pushCurrentMetadata() {
 
   invoke("update_media_metadata", {
     payload: {
-      title: track.title || "RustMusic",
+      title: track.title || "GrassMusic",
       artist: track.artist,
       album: undefined, // QueueTrack n'a pas d'album, on le laisse vide
       cover_path: coverPath,

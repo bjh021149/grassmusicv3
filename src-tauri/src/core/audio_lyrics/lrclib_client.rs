@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 const LRCLIB_GET_URL: &str = "https://lrclib.net/api/get";
 const LRCLIB_SEARCH_URL: &str = "https://lrclib.net/api/search";
-const USER_AGENT: &str = "RustMusic/0.1.4 (https://rustmusic.dev)";
+const USER_AGENT: &str = "GrassMusic/0.1.4";
 
 /// Réponse brute renvoyée par LRCLIB.
 #[derive(Debug, Deserialize, Clone)]

@@ -402,7 +402,7 @@ fn container_metadata(object_id: &str, server_base_url: &str, title: &str, count
 /// generic container. Sufficient for most amps' probe step.
 fn metadata_for(object_id: &str, server_base_url: &str, langue: &str) -> BrowseResponse {
     let title = if object_id == "0" || object_id.is_empty() {
-        "RustMusic"
+        "GrassMusic"
     } else if object_id.ends_with("/artists") {
         menu_title(Menu::Artistes, langue)
     } else if object_id.ends_with("/albums") {

@@ -17,6 +17,8 @@
   import { couleurMorceau } from "#lib/stores/player/trackColor.store";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
   import { exitMicroPlayer, exitMiniPlayer, miniPinned, toggleMiniPin, resizeMicroPlayer, endMicroResize, currentMicroSize } from "#lib/stores/ui/miniPlayer.store";
+  import { queueState } from "#lib/stores/queue/queueState.store";
+  import { playbackCover } from "#lib/helper/tools/playbackCover";
 
   const NO_COVER = "/images/no-cd.png";
 
@@ -39,7 +41,10 @@
   const hoverHide = $derived(gtkHover ? (pointerInside ? "opacity-0" : "") : "group-hover:opacity-0");
 
   const hasTrack = $derived(!!$player?.pathFile);
-  const coverSrc = $derived($player?.audioFile?.tags?.attached_images?.[0]?.image_src ?? null);
+  // 封面：在线曲目没有内嵌图，队列项带着图片 URL；与播放条、大播放层同一取法。
+  const coverSrc = $derived(
+    playbackCover($queueState.tracks[$queueState.currentIndex]?.cover, $player?.audioFile?.tags?.attached_images?.[0]?.image_src),
+  );
   const isPlaying = $derived($player?.status === "playing");
   const waiting = $derived(isPlaying && !!$player?.isPreparing);
   const duration = $derived($player?.duration ?? 0);
@@ -110,7 +115,7 @@
   onpointermove={onPointerMove}
   onwheel={onWheel}
 >
-  <img src={hasTrack && coverSrc ? coverSrc : NO_COVER} alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none"
+  <img src={hasTrack ? coverSrc : NO_COVER} alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none"
        onerror={(e) => ((e.currentTarget as HTMLImageElement).src = NO_COVER)} />
 
   <!-- Voile et commandes au survol ; au clavier seulement pour le focus : un bouton cliqué le garde -->

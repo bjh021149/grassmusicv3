@@ -6,7 +6,7 @@
 # will have schema files for capabilities auto-completion
 /gen/schemas
 
-# Clé d'API Last.fm de RustMusic (lue par build.rs) : ne jamais committer
+# Clé d'API Last.fm de GrassMusic (lue par build.rs) : ne jamais committer
 /keys/lastfm.local
 
 # Local music-source credentials — NEVER commit

@@ -1,4 +1,5 @@
 pub mod library;
+pub mod catalog;
 pub mod tags;
 pub mod playlist;
 pub mod playback;

@@ -58,7 +58,7 @@ pub fn detect_steamos() -> bool {
 /// Cross-platform "are we running inside a VM ?" check.
 ///
 /// On Linux uses [`detect_linux_virt`]. On Windows/macOS we currently return
-/// `false` since RustMusic users on those platforms typically have enough
+/// `false` since GrassMusic users on those platforms typically have enough
 /// dedicated resources, and the auto-detection methods are more fragile
 /// (would need WMI on Windows, hard to make reliable).
 pub fn is_virtualized() -> bool {

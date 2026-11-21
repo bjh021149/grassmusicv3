@@ -17,6 +17,12 @@
   import { playbackPipelineStore } from "#lib/stores/player/playbackPipeline.store";
   import { volume, loadVolume, applyVolume } from "#lib/stores/player/volume.store";
   import { networkIcon, networkPlayerStore, type NetworkRenderer } from "#lib/stores/audio/networkPlayer.store";
+  import { openDecodePanel } from "#lib/stores/ui/nowPlaying.store";
+  import { player } from "#lib/stores/player/player.store";
+  import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
+  import { resolveShortcuts } from "#lib/config/shortcuts";
+  import NetworkMenu from "#lib/components/player/NetworkMenu.svelte";
+  import StatusBar from "#lib/components/ui/statusbar/StatusBar.svelte";
 
   const surWindows = detectOS() === "windows";
   const wasapiExclusive = $derived($settingsStore.wasapi_exclusive === "true");
@@ -116,6 +122,22 @@
     const p = qualityTier(taux, bits);
     return p ? PALIERS[p] : null;
   }
+
+  // ─── 解码信息与网络：原本在卡片底部那一行，收进输出菜单里 ───
+  const mac = detectOS() === "macos";
+  const toucheDecode = $derived.by(() => {
+    const liant = resolveShortcuts($settingsStore.shortcuts).showPipeline?.[0] ?? "Mod+I";
+    const touches = liant.split("+").map((p) =>
+      p === "Mod" ? (mac ? "⌘" : "Ctrl") : p === "Alt" ? (mac ? "⌥" : "Alt") : p === "Shift" ? (mac ? "⇧" : "Shift") : p,
+    );
+    return mac ? touches.join("") : touches.join("+");
+  });
+  const isPlaying = $derived($player?.status === "playing");
+
+  const pastille = "shrink-0 h-5.5 px-2 flex items-center gap-1.5 rounded-full whitespace-nowrap text-[10.5px] font-semibold border";
+  // Service actif : pastille verte, voyant allumé.
+  const voyant = "w-1.5 h-1.5 rounded-full bg-current shadow-[0_0_6px_currentColor]";
+  const pastilleCliquable = "cursor-pointer transition-colors hover:border-current/50";
 
   const bouton = "w-9.5 h-9.5 shrink-0 flex items-center justify-center rounded-full cursor-pointer transition-colors";
 </script>
@@ -240,6 +262,32 @@
         {/if}
       </div>
       {/if}
+
+      <!-- 解码信息与网络：原卡片底部那一行，收进输出菜单里。 -->
+      <div class="mt-1 pt-1.5 border-t border-(--lc-menu-bd) flex items-center gap-1 px-0.5">
+        <button
+          type="button"
+          class="shrink-0 h-6.5 pl-1.5 pr-2 flex items-center gap-1.5 rounded-md cursor-pointer transition-colors text-(--lc-mu) hover:text-(--lc-tx) hover:bg-(--lc-survol)"
+          title={$t("decode.open_hint").replace("{key}", toucheDecode)}
+          aria-label={$t("decode.open_hint").replace("{key}", toucheDecode)}
+          onclick={openDecodePanel}
+        >
+          <Icon icon="material-symbols-light:info-outline-rounded" width="15" class="shrink-0" />
+          <span class="text-[11px] font-medium">{$t("decode.title")}</span>
+          <kbd class="h-4.5 px-1.5 flex items-center rounded-[5px] border border-(--lc-trait) bg-(--lc-survol) font-mono text-[9.5px] leading-none">{toucheDecode}</kbd>
+        </button>
+
+        <div class="min-w-0 ml-auto flex items-center gap-1.5">
+          {#if !isPlaying && !$radioPlayer.station && $player?.trackId}
+            <button type="button" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md cursor-pointer text-(--lc-mu) hover:text-red-500 hover:bg-(--lc-survol)"
+                    title={$t("player.close_track")} aria-label={$t("player.close_track")} onclick={() => player.clearTrack($player.trackId as string)}>
+              <Icon icon="material-symbols-light:close-rounded" width="15" />
+            </button>
+          {/if}
+          <NetworkMenu {pastille} {voyant} cliquable={pastilleCliquable} />
+          <StatusBar />
+        </div>
+      </div>
     </div>
   {/if}
 </div>

@@ -150,7 +150,7 @@ impl Worker {
         let error = Arc::new(Mutex::new(None));
         let failed = error.clone();
         let thread = std::thread::Builder::new()
-            .name("rustmusic-airplay-rtsp".into())
+            .name("grassmusic-airplay-rtsp".into())
             .spawn(move || {
                 while let Ok(first) = rx.recv() {
                     let mut batch: Vec<Job> = std::iter::once(first).chain(rx.try_iter()).collect();

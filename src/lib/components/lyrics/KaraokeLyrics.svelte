@@ -114,6 +114,9 @@
               <span class="kara-hl" style="clip-path: inset(0 {(1 - p) * 100}% 0 0)">{line.text || "♪"}</span>
             </span>
           {/if}
+          {#if line.translation}
+            <span class="kara-tr">{line.translation}</span>
+          {/if}
         </span>
       </button>
     {/each}
@@ -167,6 +170,16 @@
   }
   .kara-active .kara-unit {
     font-weight: 800;
+  }
+  /* 译文副行：flex-basis 100% 强制独占一行，字号与对比度都降一档。 */
+  .kara-tr {
+    flex: 0 0 100%;
+    display: block;
+    font-size: 0.78em;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--kara-dim);
+    opacity: 0.9;
   }
   @media (prefers-reduced-motion: reduce) {
     .kara-line { transition: none; }

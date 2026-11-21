@@ -24,7 +24,7 @@ pub struct RenderModeStatus {
     pub steamos: bool,
     /// True when a previous GPU boot crashed and Auto mode now falls back to
     /// software. Cleared by picking any render mode, or by a successful GPU
-    /// boot (e.g. launched with `RUSTMUSIC_RENDER=gpu`).
+    /// boot (e.g. launched with `GRASSMUSIC_RENDER=gpu`).
     pub gpu_boot_failed: bool,
     /// Réglage DMA-BUF enregistré (`"auto" | "on" | "off"`), Linux uniquement.
     pub dmabuf_mode: String,

@@ -1,4 +1,4 @@
-//! Ce que l'on fait dans RustMusic, renvoyé au serveur (favoris, notes, écoutes, « en cours »),
+//! Ce que l'on fait dans GrassMusic, renvoyé au serveur (favoris, notes, écoutes, « en cours »),
 //! et l'inverse à la synchronisation. Serveur injoignable : l'action attend dans `server_outbox`.
 
 use sqlx::SqlitePool;
@@ -29,7 +29,7 @@ pub enum Feedback {
     PlaylistSongs(i64),
     /// Nom et description de la playlist locale `id`.
     PlaylistInfo(i64),
-    /// Playlist du serveur supprimée dans RustMusic.
+    /// Playlist du serveur supprimée dans GrassMusic.
     PlaylistDelete,
 }
 
@@ -102,7 +102,7 @@ pub fn server_rating(rating: Option<f64>) -> u8 {
 }
 
 /// Morceaux de la playlist locale, dans l'ordre, en identifiants du serveur ; ceux du serveur
-/// absents de RustMusic suivent. `None` : la playlist n'existe plus.
+/// absents de GrassMusic suivent. `None` : la playlist n'existe plus.
 pub(crate) async fn playlist_song_ids(pool: &SqlitePool, playlist_id: i64) -> Result<Option<Vec<String>>, String> {
     let row = PlaylistRepository::server_and_extra(pool, playlist_id).await.map_err(|e| e.to_string())?;
     let Some((Some(server_id), extra)) = row else { return Ok(None) };

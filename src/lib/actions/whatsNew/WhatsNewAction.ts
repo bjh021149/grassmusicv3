@@ -10,7 +10,7 @@ export function openWhatsNew() {
   if (!whatsNew.hasSlides) return;
   whatsNew.markViewed();
   whatsNew.setOpen(true);
-  popinStore.open(`RustMusic ${whatsNew.version}`, WhatsNewPopin, {}, { size: "lg", bare: true });
+  popinStore.open(`GrassMusic ${whatsNew.version}`, WhatsNewPopin, {}, { size: "lg", bare: true });
   const unsubscribe = popinStore.subscribe((s) => {
     if (s.component === WhatsNewPopin) return;
     whatsNew.setOpen(false);

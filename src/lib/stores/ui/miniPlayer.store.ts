@@ -25,7 +25,7 @@ const MINI_H = 150;
 /** Côté du micro-lecteur (points logiques) : de 220 à trois fois plus, retenu d'une fois sur l'autre. */
 export const MICRO_MIN = 220;
 export const MICRO_MAX = 660;
-const MICRO_SIZE_KEY = "rustmusic:micro-size";
+const MICRO_SIZE_KEY = "grassmusic:micro-size";
 let microSize = (() => {
   try {
     const n = Number(localStorage.getItem(MICRO_SIZE_KEY));
@@ -72,7 +72,7 @@ async function applyMiniSize(width: number, height: number): Promise<void> {
 
 // Position du micro-lecteur, retenue d'une fois sur l'autre. Wayland ne donne ni ne
 // laisse choisir la position d'une fenêtre : rien à retenir sous Linux.
-const MICRO_POS_KEY = "rustmusic:micro-pos";
+const MICRO_POS_KEY = "grassmusic:micro-pos";
 let stopTrackingMicroPos: (() => void) | null = null;
 
 async function restoreMicroPosition(): Promise<void> {

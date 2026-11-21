@@ -599,7 +599,7 @@ mod tests {
     }
 
     fn tempfile_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rustmusic-podcast-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("grassmusic-podcast-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

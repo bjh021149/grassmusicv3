@@ -129,7 +129,7 @@ mod tests {
         assert!(ready_file(&pool, "remote://1/al/s1").await.is_none());
 
         // Prêt : son fichier est rendu tant qu'il existe.
-        let file = std::env::temp_dir().join("rustmusic-offline-test.mp3");
+        let file = std::env::temp_dir().join("grassmusic-offline-test.mp3");
         std::fs::write(&file, b"x").unwrap();
         sqlx::query("UPDATE offline_tracks SET file = ?, size = 1").bind(file.to_string_lossy()).execute(&pool).await.unwrap();
         assert_eq!(ready_file(&pool, "remote://1/al/s1").await, Some(file.clone()));

@@ -21,9 +21,9 @@ pub struct Server {
 /// Identité de l'appli auprès du serveur (affichée dans ses « appareils »).
 fn authorization(token: Option<&str>) -> String {
     let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "ordinateur".into());
-    let device_id = format!("{:x}", md5::compute(format!("rustmusic-{host}")));
+    let device_id = format!("{:x}", md5::compute(format!("grassmusic-{host}")));
     let mut h = format!(
-        "MediaBrowser Client=\"RustMusic\", Device=\"{host}\", DeviceId=\"{device_id}\", Version=\"{}\"",
+        "MediaBrowser Client=\"GrassMusic\", Device=\"{host}\", DeviceId=\"{device_id}\", Version=\"{}\"",
         env!("CARGO_PKG_VERSION")
     );
     if let Some(t) = token {
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn identifies_the_app() {
         let h = authorization(Some("abc"));
-        assert!(h.starts_with("MediaBrowser Client=\"RustMusic\""));
+        assert!(h.starts_with("MediaBrowser Client=\"GrassMusic\""));
         assert!(h.ends_with("Token=\"abc\""));
     }
 

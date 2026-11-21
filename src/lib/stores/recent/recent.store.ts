@@ -15,7 +15,9 @@ function createRecentStore() {
         loading = true;
     try {
 
-      const files = await invoke<RecentFileListView[]>('get_recent_files', { profilId: get(profilSelector).profilSelected?.id ?? 0, sourceId: get(sourceFilter) });
+      // 走 hydrate 版本：库外网易歌在这里按 id 补封面（写回 library_cache），
+      // 返回的是补齐后的历史。播放恢复等关心速度的调用点仍用 get_recent_files。
+      const files = await invoke<RecentFileListView[]>('hydrate_recent_covers', { profilId: get(profilSelector).profilSelected?.id ?? 0, sourceId: get(sourceFilter) });
       
       set(files);
       totalTracks.set(files.length);

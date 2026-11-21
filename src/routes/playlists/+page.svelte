@@ -1,6 +1,8 @@
 <script lang="ts">
 // Toutes les playlists du profil : la barre latérale n'en montre que les épinglées.
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { onMount } from "svelte";
+import { musicApi } from "#lib/services/musicapi";
 import { toasts } from "#lib/stores/ui/toast.store";
 import { currentSource } from "#lib/stores/source/source.store";
 import { couverturesPlaylists } from "#lib/stores/playlist/covers.store";
@@ -37,6 +39,57 @@ import type { Playlist } from "#lib/types/db/playlist/Playlist";
 // Les mix vivent sur leur page : ce ne sont pas des playlists.
 const playlists = $derived($playlistStore.playlists.filter((p) => !p.is_mix));
 
+// ─── 云端歌单：与本地同处一页 ───
+// 本地 / OpenList / 网易云只是「来源」，不是另一种页面。云端行来自统一目录
+// `playlist_sources`（同步时入库），这里只读本地目录，不在每次进页面都打接口。
+type CloudPlaylist = {
+  id: number;
+  kind: string;
+  remote_id: string | null;
+  name: string;
+  description?: string | null;
+  cover_url?: string | null;
+  cover_override?: string | null;
+  track_count: number;
+  pinned: number;
+  extra?: string | null;
+};
+let cloud = $state<CloudPlaylist[]>([]);
+const isLikedList = (s: CloudPlaylist): boolean => {
+  try { return JSON.parse(s.extra ?? "{}")?.specialType === 5; } catch { return false; }
+};
+const cloudCover = (s: CloudPlaylist) => s.cover_override || s.cover_url || null;
+// 「我喜欢的音乐」已经作为置顶快捷卡片存在，不再重复一张。
+const cloudVisibles = $derived.by(() => {
+  const q = recherche.trim().toLowerCase();
+  return cloud.filter((s) => !isLikedList(s) && (!q || s.name.toLowerCase().includes(q)));
+});
+const COULEURS = ["#16a34a", "#0ea5e9", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
+
+async function loadCloud(refresh = false) {
+  try {
+    if (refresh) {
+      const uid = (() => { try { return localStorage.getItem("netease:uid") || "10934775"; } catch { return "10934775"; } })();
+      const r: any = await musicApi.syncNeteasePlaylists(uid);
+      cloud = Array.isArray(r?.sources) ? r.sources.filter((s: CloudPlaylist) => s.kind === "netease") : [];
+    } else {
+      const r: any = await musicApi.playlistSources("netease");
+      cloud = Array.isArray(r?.sources) ? r.sources.filter((s: CloudPlaylist) => s.kind === "netease") : [];
+    }
+  } catch {
+    cloud = [];
+  }
+}
+onMount(() => void loadCloud());
+
+async function toggleCloudPin(s: CloudPlaylist) {
+  const next = s.pinned ? 0 : 1;
+  try {
+    await musicApi.playlistSourcePin(s.id, !!next);
+    cloud = cloud.map((x) => (x.id === s.id ? { ...x, pinned: next } : x));
+  } catch { /* 置顶失败不改本地状态，下次进页面自然回到库里的事实 */ }
+}
+
 // ─── Filtres et tri (retenus d'une visite à l'autre) ───
 let recherche = $state("");
 type Sorte = "toutes" | "classiques" | "auto";
@@ -63,7 +116,7 @@ const visibles = $derived.by(() => {
       && (sorte === "toutes" || (sorte === "auto") === p.is_smart))
     .sort(TRI_FN[tri]);
 });
-// Source serveur : celles du serveur à part de celles gardées dans RustMusic.
+// Source serveur : celles du serveur à part de celles gardées dans GrassMusic.
 const groupes = $derived.by((): { titre: string | null; liste: Playlist[] }[] => {
   const app = visibles.filter((p) => p.server_id == null);
   const serveur = visibles.filter((p) => p.server_id != null);
@@ -75,6 +128,8 @@ const montrerLikes = $derived($settingsStore.show_favorites !== "false");
 const raccourcis = $derived(!filtresActifs);
 
 const epinglees = $derived(playlists.filter((p) => p.pinned).length);
+// 本地 + 云端一起算：用户眼里只有一个「歌单」集合。
+const totalPlaylists = $derived(playlists.length + cloud.filter((s) => !isLikedList(s)).length);
 const formatNumber = (n: number) => n.toLocaleString($currentLocale);
 const trackCount = (n: number) => (n === 1 ? $t("home.track_one") : $t("home.tracks_n").replace("{n}", formatNumber(n)));
 function subtitle(p: Playlist) {
@@ -143,7 +198,7 @@ const selectRecent = () =>
       <p class="text-xs font-bold uppercase tracking-widest text-(--rg-mu)">{$t("playlists_view.kicker")}</p>
       <h1 class="mt-0.5 mb-1.5 text-[34px] max-sm:text-2xl font-extrabold tracking-[-0.02em] leading-tight text-(--rg-tx)">{$t("nav.playlists")}</h1>
       <div class="flex flex-wrap items-baseline gap-x-4.5 gap-y-1.5 text-sm text-(--rg-mu)">
-        <span><b class="font-bold text-(--rg-tx)">{formatNumber(playlists.length)}</b> {$t(playlists.length === 1 ? "playlists_view.count_one" : "playlists_view.count_n")}</span>
+        <span><b class="font-bold text-(--rg-tx)">{formatNumber(totalPlaylists)}</b> {$t(totalPlaylists === 1 ? "playlists_view.count_one" : "playlists_view.count_n")}</span>
         <span><b class="font-bold text-(--rg-tx)">{formatNumber(epinglees)}</b> {$t(epinglees === 1 ? "playlists_view.pinned_one" : "playlists_view.pinned_n")}</span>
       </div>
     </div>
@@ -186,6 +241,12 @@ const selectRecent = () =>
                     { value: "size", label: $t("playlists_view.sort_size"), icon: "material-symbols:format-list-numbered-rounded" },
                     { value: "sidebar", label: $t("playlists_view.sort_sidebar"), icon: "material-symbols:side-navigation-rounded" },
                   ]} />
+      <button type="button" onclick={() => void loadCloud(true)} title={$t("nplaylist.refresh_cloud")}
+              aria-label={$t("nplaylist.refresh_cloud")}
+              class="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors
+                     border-(--rg-bd) text-(--rg-mu) hover:border-(--rg-bd2) hover:text-(--rg-tx)">
+        <Icon icon="material-symbols:sync-rounded" width="19" />
+      </button>
       <SelectionToggle />
       <ViewModeSwitch />
     </div>
@@ -223,6 +284,18 @@ const selectRecent = () =>
                           onmenu={(x, y) => (menu = { x, y, playlist: p })}
                           selected={$selectionStore.groupes.has(playlistKey(p.id))} onselect={() => toggleGroupSelection("playlist", 0, String(p.id))} />
           {/each}
+        {/each}
+        <!-- 云端歌单：同一张网格里，来源只写进副标题。 -->
+        {#each cloudVisibles as s, i (s.id)}
+          <PlaylistCard liste={!grille}
+                        href={`/online/playlists/${s.remote_id}`}
+                        nom={s.name}
+                        sousTitre={`${$t("nplaylist.source_netease")} · ${trackCount(s.track_count ?? 0)}`}
+                        couleur={COULEURS[i % COULEURS.length]}
+                        icone="material-symbols:album-rounded"
+                        couvertures={cloudCover(s) ? [cloudCover(s) as string] : []}
+                        epinglee={!!s.pinned}
+                        onepingler={() => void toggleCloudPin(s)} />
         {/each}
       </div>
       {#if playlists.length === 0}

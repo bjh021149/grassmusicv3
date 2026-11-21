@@ -6,8 +6,9 @@
   import { onMount, onDestroy } from "svelte";
   import { toasts } from "#lib/stores/ui/toast.store";
   import { musicApi, type ParsedLyric, type LyricTrack } from "#lib/services/musicapi";
+  import { catalogApi } from "#lib/services/catalog";
   import KaraokeLyrics from "#lib/components/lyrics/KaraokeLyrics.svelte";
-  import { playNeteaseSongs } from "#lib/services/neteasePlay";
+  import { playNeteaseSongs, withNeteaseCovers, coverOf } from "#lib/services/neteasePlay";
 
   type Song = {
     id: number;
@@ -29,11 +30,11 @@
   let searching = $state(false);
   let searched = $state(false);
   let songs = $state<Song[]>([]);
-  let covers = $state<Record<string, string>>({});
   let mediaIds = $state<Record<string, string>>({});
 
   let selected = $state<Set<number>>(new Set());
-  let level = $state("excellent");
+  // 实测：本网易 API 上 excellent/high 恒返回空直链（code -110），hires 可用。
+  let level = $state("hires");
   let uploadAssets = $state(true);
   let syncing = $state(false);
   let results = $state<any[]>([]);
@@ -121,22 +122,15 @@
       songs = list;
       selected = new Set();
 
-      // 搜索结果不含封面 URL / media_id：用 song/detail 批量补封面，本地算法补 id。
-      covers = {};
+      // 搜索结果不含封面 URL / media_id：封面写回曲目对象（展示与播放共用），id 本地补。
       mediaIds = {};
       if (list.length) {
-        void musicApi.songDetail(list.map((s) => s.id).join(","))
-          .then((d: any) => {
-            const next: Record<string, string> = { ...covers };
-            for (const s of (d?.songs ?? [])) {
-              const url = s?.al?.picUrl;
-              if (url) next[String(s.id)] = url;
-            }
-            covers = next;
-          })
+        void withNeteaseCovers(list)
+          .then((enriched) => { if (q === keyword.trim()) songs = enriched; })
           .catch(() => {});
         for (const s of list) {
-          void musicApi.flowMediaId(s.name).then((id: string) => {
+          const singer = (s.ar ?? s.artists ?? []).map((a) => a.name).join(" / ");
+          void catalogApi.mediaId("song", s.name, s.al?.name ?? s.album?.name ?? "", singer).then((id: string) => {
             mediaIds = { ...mediaIds, [String(s.id)]: id };
           }).catch(() => {});
         }
@@ -213,6 +207,8 @@
     lyricSong = s;
     lyric = null;
     lyricLoading = true;
+    // 打开歌词即「浏览这首歌」：顺带把 song 的 metadata 补进统一目录。
+    void catalogApi.songView(s).catch(() => {});
     try {
       lyric = await musicApi.lyricParsed(String(s.id), durationOf(s));
       lyricTab = pickDefaultLyricTab(lyric);
@@ -326,11 +322,12 @@
         <div class="min-w-0 flex flex-col gap-1">
           {#each songs as s, i (s.id)}
             {@const mid = mediaIds[String(s.id)] ?? ""}
+            {@const cover = coverOf(s)}
             <div class="group grid grid-cols-[22px_48px_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2 rounded-xl transition-colors hover:bg-(--rg-hover)">
               <input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)}
                      aria-label={$t("online.select")} class="accent-(--rg-g) w-4 h-4 cursor-pointer" />
-              {#if covers[String(s.id)]}
-                <img src={covers[String(s.id)]} alt="" class="w-12 h-12 rounded-lg object-cover bg-(--rg-s2)" />
+              {#if cover}
+                <img src={cover} alt="" class="w-12 h-12 rounded-lg object-cover bg-(--rg-s2)" />
               {:else}
                 <span class="w-12 h-12 rounded-lg flex items-center justify-center bg-(--rg-s2) text-(--rg-mu)"><Icon icon="material-symbols:music-note-rounded" width="20" /></span>
               {/if}

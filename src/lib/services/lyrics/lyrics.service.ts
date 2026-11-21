@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { LyricLine } from "#lib/services/musicapi";
 
-export type LyricsSource = "sidecar" | "lrclib" | "manual" | "server" | "none";
+export type LyricsSource = "sidecar" | "lrclib" | "manual" | "server" | "netease" | "none";
 
 export type Lyrics = {
     track_id: string;
@@ -9,6 +10,12 @@ export type Lyrics = {
     source: LyricsSource;
     fetched_at: number;
     lrclib_id: number | null;
+    /**
+     * 解析好的行（后端统一给出，不存库）：
+     * 网易曲目 = `/lyric/new` 的 yrc 行（每个字带 start/duration，可逐字填充）；
+     * 本地文件 = 由 synced LRC 解析出的行级数据。
+     */
+    lines: LyricLine[];
 };
 
 // Cache des requêtes en cours pour dédoublonner

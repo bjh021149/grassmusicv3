@@ -2,24 +2,10 @@
   import Icon from "@iconify/svelte";
   import { t } from "#lib/i18n";
   import { settingsStore } from "#lib/stores/settings/settings.store";
-  import {
-    ONGLETS_BIBLIOTHEQUE,
-    ORDRE_ONGLETS,
-    readTabs,
-    readPlacement,
-    type LibraryTabKey,
-    type PlacementOnglets,
-  } from "#lib/config/libraryTabs";
+  import { ONGLETS, ORDRE_ONGLETS, readTabs, type LibraryTabKey } from "#lib/config/libraryTabs";
 
-  /** Où et quelles sections de la bibliothèque proposer. Partagé par deux menus de la barre. */
-  const placement = $derived(readPlacement($settingsStore.library_tabs_position));
+  // 侧栏移除后，分区导航固定在顶部；这里只剩「显示哪些标签」。
   const retenus = $derived(readTabs($settingsStore.library_tabs));
-
-  const placements: { valeur: PlacementOnglets; labelKey: string; gauche: boolean; haut: boolean }[] = [
-    { valeur: 'sidebar', labelKey: 'settings.library_tabs_sidebar', gauche: true,  haut: false },
-    { valeur: 'top',     labelKey: 'settings.library_tabs_top',     gauche: false, haut: true  },
-    { valeur: 'both',    labelKey: 'settings.library_tabs_both',    gauche: true,  haut: true  },
-  ];
 
   /** Conserve l'ordre d'origine, et refuse de tout décocher. */
   function toggleTab(cle: LibraryTabKey) {
@@ -34,46 +20,9 @@
   const ligne = "w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl cursor-pointer text-left transition-colors hover:bg-neutral-100 dark:hover:bg-white/5";
 </script>
 
-<p class={titre}>{$t('settings.library_tabs')}</p>
-
-<!-- Trois maquettes plutôt que trois lignes de texte : « à gauche », « en
-     haut » et « les deux » se lisent d'un coup d'œil en image. -->
-<div class="flex gap-1 px-1 pb-1">
-  {#each placements as p (p.valeur)}
-    <button
-      class="flex-1 flex flex-col items-center gap-1 py-1.5 rounded-lg cursor-pointer
-             border transition-colors
-             {placement === p.valeur
-               ? 'bg-emerald-500/10 border-emerald-500/30'
-               : 'border-transparent hover:bg-neutral-100 dark:hover:bg-white/5'}"
-      onclick={() => settingsStore.set('library_tabs_position', p.valeur)}
-      title={$t(p.labelKey)}
-    >
-      <span class="w-9 h-6 rounded flex gap-0.5 p-0.5
-                   bg-neutral-100 dark:bg-white/5">
-        <span class="w-1/4 h-full rounded-[2px]
-                     {p.gauche ? 'bg-emerald-500/70' : 'bg-neutral-300 dark:bg-white/10'}"></span>
-        <span class="flex-1 flex flex-col gap-0.5">
-          <span class="h-1 rounded-[2px]
-                       {p.haut ? 'bg-emerald-500/70' : 'bg-neutral-300 dark:bg-white/10'}"></span>
-          <span class="flex-1 rounded-[2px] bg-neutral-200 dark:bg-white/4"></span>
-        </span>
-      </span>
-      <span class="text-[10px] leading-none
-                   {placement === p.valeur
-                     ? 'text-emerald-600 dark:text-emerald-400'
-                     : 'text-neutral-500 dark:text-neutral-400'}">
-        {$t(p.labelKey)}
-      </span>
-    </button>
-  {/each}
-</div>
-
-<div class="h-px mx-2 my-1.5 bg-neutral-200/80 dark:bg-white/8"></div>
-
 <p class={titre}>{$t('settings.library_tabs_shown')}</p>
 
-{#each ONGLETS_BIBLIOTHEQUE as onglet (onglet.key)}
+{#each ONGLETS as onglet (onglet.key)}
   {@const affiche = retenus.includes(onglet.key)}
   {@const dernier = affiche && retenus.length === 1}
   <button

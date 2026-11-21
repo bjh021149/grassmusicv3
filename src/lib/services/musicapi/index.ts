@@ -15,6 +15,8 @@ export interface LyricLine {
   end_ms: number;
   text: string;
   words?: LyricWord[];
+  /** 已按时间贴好的 `tlyric` 译文（整行）；没有翻译时字段缺失。 */
+  translation?: string;
 }
 export interface LyricTrack {
   raw: string;
@@ -46,6 +48,13 @@ export const musicApi = {
   search: <T = any>(keywords: string, kind = 1, limit = 30, offset = 0) =>
     invoke<T>('netease_search', { keywords, kind, limit, offset }),
   dailySongs: <T = any>() => invoke<T>('netease_daily_songs'),
+  /** Daily recommended playlists — the personalized subset (can be as few as 6). */
+  recommendResource: <T = any>() => invoke<T>('netease_recommend_resource'),
+  /** Public recommendation pool; fills the home wall. No login needed. */
+  personalizedPlaylist: <T = any>(limit = 30) =>
+    invoke<T>('netease_personalized_playlist', { limit }),
+  /** "Not interested" on a daily song; returns the replacement song in `data`. */
+  recommendDislike: <T = any>(id: number) => invoke<T>('netease_recommend_dislike', { id }),
   songDetail: <T = any>(ids: string) => invoke<T>('netease_song_detail', { ids }),
   songUrl: <T = any>(id: string, level = 'excellent') =>
     invoke<T>('netease_song_url', { id, level }),
@@ -57,13 +66,72 @@ export const musicApi = {
   userPlaylists: <T = any>(uid: string) => invoke<T>('netease_user_playlists', { uid }),
   /** Logged-in Netease uid, null if not logged in. */
   currentUid: () => invoke<number | null>('netease_current_uid'),
+  /** Logged-in Netease display name / avatar / profile-panel background; null when not logged in. */
+  loginProfile: () => invoke<{
+    user_id: number;
+    nickname: string;
+    avatar_url: string | null;
+    background_url: string | null;
+  } | null>('netease_login_profile'),
   /** Ids of liked songs; omit uid to use the logged-in session (reliable view). */
   likedIds: (uid?: number | null) => invoke<number[]>('netease_liked_ids', { uid: uid ?? null }),
   /** Like / unlike a song. */
   setLike: (id: number, like: boolean) => invoke<any>('netease_set_like', { id, like }),
+  /** Mirror the whole Netease likelist into the local "Liked tracks" table (incremental). */
+  syncLikedTracks: (profilId: number) =>
+    invoke<{ total: number; removed: number }>('netease_sync_liked_tracks', { profilId }),
+  /**
+   * Add/remove one Netease song in the local "Liked tracks" table (♥ button).
+   * `track` 带上展示字段：点完心要把它直接插进列表，不再重读整张表。
+   */
+  likeTrackLocal: (profilId: number, id: number, like: boolean) =>
+    invoke<{
+      path?: string;
+      paths?: string[];
+      removed?: number;
+      liked: boolean;
+      track?: {
+        path: string;
+        title?: string | null;
+        artist?: string | null;
+        album?: string | null;
+        duration?: number | null;
+        thumbnail_path?: string | null;
+      };
+    }>('netease_like_track_local', { profilId, id, like }),
   /** Write a Netease song straight into the metadata index. */
   songToMeta: <T = any>(song: any, mediaId = '') =>
     invoke<T>('netease_song_to_meta', { song, mediaId }),
+
+  // Unified playlist directory (local + cloud)
+  /** Sync the user's Netease playlists (metadata only) into `playlist_sources`. */
+  syncNeteasePlaylists: <T = any>(uid: string) =>
+    invoke<T>('netease_sync_playlists', { uid }),
+  /** List the unified directory; `kind` filters by source ('netease' | 'local'). */
+  playlistSources: <T = any>(kind?: string | null) =>
+    invoke<T>('playlist_sources_list', { kind: kind ?? null }),
+  /** Resolve one directory row by remote id (cloud detail page). */
+  playlistSourceByRemote: <T = any>(kind: string, remoteId: string) =>
+    invoke<T>('playlist_source_by_remote', { kind, remoteId }),
+  /** Register all local playlists into the unified directory (idempotent). */
+  syncLocalPlaylists: (profilId: number) =>
+    invoke<{ registered: number }>('playlist_sources_sync_local', { profilId }),
+  /** Pin / unpin a unified playlist in the sidebar. */
+  playlistSourcePin: (id: number, pinned: boolean) =>
+    invoke<{ id: number; pinned: boolean }>('playlist_source_pin', { id, pinned }),
+  /** Override a playlist cover; null clears back to the remote cover. */
+  playlistSourceSetCover: (id: number, cover: string | null) =>
+    invoke<{ id: number; cover: string | null }>('playlist_source_set_cover', { id, cover }),
+  /** Lazy-load a cloud playlist's tracks on first open (cached thereafter).
+   *  Accepts a registered `sourceId` or a `remoteId` (direct link, auto-registers). */
+  neteasePlaylistTracks: <T = any>(
+    opts: { sourceId?: number | null; remoteId?: string | null; force?: boolean },
+  ) =>
+    invoke<T>('netease_playlist_tracks', {
+      sourceId: opts.sourceId ?? null,
+      remoteId: opts.remoteId ?? null,
+      force: opts.force ?? false,
+    }),
 
   // AList / OpenList
   alistLogin: <T = any>() => invoke<T>('alist_login'),
@@ -87,8 +155,6 @@ export const musicApi = {
   versionWrite: <T = any>(versions: any) => invoke<T>('version_write', { versions }),
 
   // local -> cloud sync flow
-  /** Deterministic media id = sha256(pure name), 64 lowercase hex. */
-  flowMediaId: (name: string) => invoke<string>('flow_media_id', { name }),
   /** Sync one song: netease download -> alist upload -> meta/version write. */
   flowSyncSong: <T = any>(neteaseId: string, level = 'standard', uploadAssets = true) =>
     invoke<T>('flow_sync_song', { neteaseId, level, uploadAssets }),

@@ -5,7 +5,7 @@
 //! métadonnées qui grandit décale tout l'audio qui suit. Si l'application ou
 //! la machine s'arrête au milieu de cette réécriture, l'utilisateur perd le
 //! morceau — pas un réglage, **son fichier**. C'est la seule opération de
-//! RustMusic qui puisse détruire des données de l'utilisateur.
+//! GrassMusic qui puisse détruire des données de l'utilisateur.
 //!
 //! # La parade
 //! On n'écrit jamais par-dessus l'original. On écrit un fichier temporaire
@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// Suffixe du fichier temporaire. Assez reconnaissable pour qu'un résidu
 /// laissé par un plantage soit identifiable, et assez improbable pour ne pas
 /// écraser un fichier de l'utilisateur.
-const TEMP_SUFFIX: &str = ".rustmusic-tmp";
+const TEMP_SUFFIX: &str = ".grassmusic-tmp";
 
 /// Écrit `contents` à la place de `target`, de façon atomique.
 ///
@@ -207,7 +207,7 @@ mod tests {
 
     /// Dossier temporaire propre à ce test, supprimé à la fin.
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-inject-{tag}"));
+        let dir = std::env::temp_dir().join(format!("grassmusic-inject-{tag}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

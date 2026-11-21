@@ -530,7 +530,7 @@ mod tests {
     }
 
     fn temp_file(tag: &str, content: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-mp4-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("grassmusic-mp4-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("piste.m4a");
@@ -861,11 +861,11 @@ mod tests {
         assert_eq!(u64::from_be_bytes(d[16..24].try_into().unwrap()), 5_000_000_064);
     }
 
-    /// Sur de vrais fichiers (copies !) : `RUSTMUSIC_MP4_DIR=… cargo test --lib real_m4a -- --ignored --nocapture`.
+    /// Sur de vrais fichiers (copies !) : `GRASSMUSIC_MP4_DIR=… cargo test --lib real_m4a -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_m4a_files_survive_an_edit_and_its_undo() {
-        let dir = PathBuf::from(std::env::var("RUSTMUSIC_MP4_DIR").expect("RUSTMUSIC_MP4_DIR"));
+        let dir = PathBuf::from(std::env::var("GRASSMUSIC_MP4_DIR").expect("GRASSMUSIC_MP4_DIR"));
         for entry in fs::read_dir(dir).unwrap() {
             let src = entry.unwrap().path();
             if src.extension().and_then(|e| e.to_str()) != Some("m4a") {
@@ -888,7 +888,7 @@ mod tests {
             expected.extend(pictures.iter().skip(1).cloned());
             assert_eq!(images(&file), expected, "{name} : pochettes");
             // Pour un contrôle par un autre lecteur (Explorateur, ffprobe…).
-            if let Ok(out) = std::env::var("RUSTMUSIC_MP4_OUT") {
+            if let Ok(out) = std::env::var("GRASSMUSIC_MP4_OUT") {
                 fs::copy(&file, Path::new(&out).join(&name)).unwrap();
             }
 

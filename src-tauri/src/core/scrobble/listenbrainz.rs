@@ -29,7 +29,7 @@ pub enum SendError {
 }
 
 fn metadata(l: &Listen) -> Value {
-    let mut info = json!({ "submission_client": "RustMusic", "submission_client_version": env!("CARGO_PKG_VERSION"), "media_player": "RustMusic" });
+    let mut info = json!({ "submission_client": "GrassMusic", "submission_client_version": env!("CARGO_PKG_VERSION"), "media_player": "GrassMusic" });
     if let Some(ms) = l.duration_ms {
         info["duration_ms"] = json!(ms);
     }

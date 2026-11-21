@@ -106,7 +106,7 @@ async fn send_alive(socket: &UdpSocket, location: &str, usns: &[(String, String)
              LOCATION: {location}\r\n\
              NT: {nt}\r\n\
              NTS: ssdp:alive\r\n\
-             SERVER: RustMusic/1.0 UPnP/1.0\r\n\
+             SERVER: GrassMusic/1.0 UPnP/1.0\r\n\
              USN: {usn}\r\n\
              \r\n"
         );

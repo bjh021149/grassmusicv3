@@ -2,7 +2,7 @@
  * Lecteurs réseau : recherche et choix de la sortie.
  *
  * UPnP/DLNA (WiiM, Sonos, amplis…) : le moteur Rust confie la lecture à l'appareil.
- * AirPlay : RustMusic décode et lui envoie le son. Dans les deux cas, la file,
+ * AirPlay : GrassMusic décode et lui envoie le son. Dans les deux cas, la file,
  * la position et l'enchaînement fonctionnent comme en local.
  */
 

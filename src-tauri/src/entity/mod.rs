@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod artist;
 pub mod library;
+pub mod media;
 pub mod audio_lyrics;
 pub mod playlist;
 pub mod profil;

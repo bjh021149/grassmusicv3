@@ -41,9 +41,8 @@ struct NeteaseStream {
     expires_at: u64,
 }
 
-/// 该服务上 `excellent` 一律回 `url: null`（实测 5/5 首如此），而 Flutter
-/// 客户端默认 `hires`。按从这里到低逐档回退，取第一个真正带 URL 的档位。
-const NETEASE_LEVELS: [&str; 5] = ["hires", "lossless", "excellent", "higher", "standard"];
+/// 档位回退阶梯统一由 `NeteaseClient::LEVELS` 定义（同步与播放共用同一套）。
+use crate::musicapi::netease::NeteaseClient as NeteaseLevelClient;
 
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -51,6 +50,12 @@ fn now_secs() -> u64 {
 
 /// L'URL CDN est demandée une seule fois : `open_file` (fiche technique) et
 /// `prepare` (téléchargement) partagent le même résultat, y compris le format.
+/// Called after Netease credentials change: cached CDN URLs were signed for
+/// the old account and must not survive a reconfiguration.
+pub fn clear_netease_urls() {
+    netease_urls().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 fn netease_urls() -> &'static Mutex<HashMap<String, NeteaseStream>> {
     static URLS: OnceLock<Mutex<HashMap<String, NeteaseStream>>> = OnceLock::new();
     URLS.get_or_init(Default::default)
@@ -65,7 +70,7 @@ async fn netease_stream(id: &str) -> Result<NeteaseStream, String> {
     }
     let client = crate::musicapi::commands::netease_client();
     let mut last_reason = String::from("网易云未返回播放地址（是否需要会员？）");
-    for level in NETEASE_LEVELS {
+    for level in NeteaseLevelClient::LEVELS {
         let response = client.song_url(id, level).await?;
         let Some(data) = response.get("data").and_then(|v| v.as_array()).and_then(|a| a.first()) else {
             continue;

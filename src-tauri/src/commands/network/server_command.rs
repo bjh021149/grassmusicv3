@@ -155,7 +155,7 @@ pub async fn get_servers(state: State<'_, AppState>, profil_id: i64) -> Result<V
     Ok(out)
 }
 
-/// Serveurs DLNA du réseau (celui de RustMusic écarté).
+/// Serveurs DLNA du réseau (celui de GrassMusic écarté).
 #[tauri::command]
 pub async fn server_discover(state: State<'_, AppState>) -> Result<Vec<crate::core::dlna_client::client::Found>, String> {
     let own = crate::repository::settings::settings_repository::SettingsRepository::get(&state.pool, "dlna_uuid").await.ok().flatten().map(|u| format!("uuid:{u}"));
@@ -301,7 +301,7 @@ pub async fn server_set_pin_playlists(state: State<'_, AppState>, server_id: i64
     ServerRepository::set_pin_playlists(&state.pool, server_id, pin).await.map_err(db)
 }
 
-/// Retire le serveur et ses bibliothèques de RustMusic (rien n'est touché sur le serveur).
+/// Retire le serveur et ses bibliothèques de GrassMusic (rien n'est touché sur le serveur).
 #[tauri::command]
 pub async fn server_remove(state: State<'_, AppState>, server_id: i64) -> Result<(), String> {
     let profil_id = profile_of(&state, server_id).await?;

@@ -49,7 +49,7 @@ async fn track(pool: &SqlitePool, path: &str, listened_at: i64) -> Option<Listen
     })
 }
 
-/// Last.fm : la clé du compte si l'utilisateur a mis la sienne, sinon celle de RustMusic.
+/// Last.fm : la clé du compte si l'utilisateur a mis la sienne, sinon celle de GrassMusic.
 fn lastfm_credentials(account: &ScrobbleAccount) -> Option<Credentials> {
     match (&account.api_key, &account.api_secret) {
         (Some(key), Some(secret)) => Some(Credentials { key: key.clone(), secret: secret.clone() }),
@@ -88,7 +88,7 @@ fn lastfm_error(e: ApiError) -> String {
     }
 }
 
-/// Premier temps : rend la page d'autorisation à ouvrir. Sans clé personnelle, celle de RustMusic.
+/// Premier temps : rend la page d'autorisation à ouvrir. Sans clé personnelle, celle de GrassMusic.
 pub async fn lastfm_begin(profil_id: i64, own: Option<(String, String)>) -> Result<String, String> {
     let (creds, is_own) = match own {
         Some((key, secret)) if !key.trim().is_empty() && !secret.trim().is_empty() => {
@@ -313,7 +313,7 @@ mod tests {
         let fm = status(&pool, 1, LASTFM).await.unwrap().unwrap();
         assert_eq!((fm.user_name.as_str(), fm.own_key, fm.pending), ("david_fm", true, 1));
         let account = ScrobbleRepository::find_account(&pool, 1, LASTFM).await.unwrap().unwrap();
-        assert_eq!(lastfm_credentials(&account), Some(Credentials { key: "cle".into(), secret: "secret".into() }), "la clé de l'utilisateur passe avant celle de RustMusic");
+        assert_eq!(lastfm_credentials(&account), Some(Credentials { key: "cle".into(), secret: "secret".into() }), "la clé de l'utilisateur passe avant celle de GrassMusic");
 
         // Se déconnecter de Last.fm ne touche pas à ListenBrainz.
         disconnect(&pool, 1, LASTFM).await.unwrap();

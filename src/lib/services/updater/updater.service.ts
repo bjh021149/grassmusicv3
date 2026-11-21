@@ -10,7 +10,7 @@ import { loadPlatformFeatures } from "#lib/stores/settings/platform.store";
 // SERVICE D'AUTO-UPDATE
 //
 // Workflow standard Tauri 2 :
-//   1. `check()` interroge l'endpoint `rustmusic.dev/api/releases/{target}/{current_version}`
+//   1. `check()` interroge l'endpoint de mise à jour `{target}/{current_version}`
 //      → renvoie `Update | null`
 //   2. Si non-null, on met le store en "available" → UpdateBanner s'affiche
 //   3. L'utilisateur clique "Installer" → `downloadAndInstall()` + onProgress

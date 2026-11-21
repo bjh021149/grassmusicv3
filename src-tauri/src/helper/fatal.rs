@@ -76,11 +76,11 @@ pub fn explain_migration(error: &sqlx::Error) -> String {
             // même fichier.
             MigrateError::VersionMissing(version) => {
                 return format!(
-                    "La base de données a été mise à jour par une version plus récente                      de RustMusic.
+                    "La base de données a été mise à jour par une version plus récente                      de GrassMusic.
 
                      Cette version-ci ne connaît pas toutes ses modifications et refuse                      de l'ouvrir, pour ne pas l'abîmer.
 
-                     Installez la dernière version de RustMusic.
+                     Installez la dernière version de GrassMusic.
 
                      Détail : migration {version} absente de ce binaire."
                 )
@@ -91,7 +91,7 @@ pub fn explain_migration(error: &sqlx::Error) -> String {
                 return format!(
                     "Une migration déjà appliquée a été modifiée depuis.
 
-                     La base et cette version de RustMusic ne décrivent plus le même                      schéma.
+                     La base et cette version de GrassMusic ne décrivent plus le même                      schéma.
 
                      Détail : migration {version}, empreinte différente."
                 )

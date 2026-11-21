@@ -1,4 +1,4 @@
-// Démarrage : commandes de la ligne de commande (`RustMusic /play`), sinon l'option « Lancer la lecture au démarrage ».
+// Démarrage : commandes de la ligne de commande (`GrassMusic /play`), sinon l'option « Lancer la lecture au démarrage ».
 // L'appli déjà ouverte reçoit celles d'un nouveau lancement par l'événement `cli-command`.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

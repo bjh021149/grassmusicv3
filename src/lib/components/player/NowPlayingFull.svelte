@@ -14,6 +14,7 @@
   import LikeButton from "./LikeButton.svelte";
   import { displayTitle } from "#lib/helper/tools/stringTools";
   import { playbackCover } from "#lib/helper/tools/playbackCover";
+  import { currentPlayMode, nextPlayMode, playModeFlags, playModeIcon, playModeLabelKey } from "#lib/helper/tools/playMode";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
 
   // 歌词与封面同层显示，顶部按钮切换显隐。
@@ -31,14 +32,14 @@
   );
   const title = $derived(displayTitle(tags?.title, $player?.pathFile, $t("common.unknown_title")));
 
-  const repetitions = ["off", "one", "all"] as const;
-  function cycleRepeat() {
-    const i = repetitions.indexOf($queueState.repeatMode as (typeof repetitions)[number]);
-    queueState.setRepeatMode(repetitions[(i + 1) % 3]);
+  // 一个按钮循环四种播放模式：顺序 → 列表循环 → 单曲循环 → 随机。
+  const modeLecture = $derived(currentPlayMode($queueState.isShuffled, $queueState.repeatMode));
+  const libelleMode = $derived($t(playModeLabelKey(modeLecture)));
+  async function changerMode() {
+    const suivant = playModeFlags(nextPlayMode(modeLecture));
+    if ($queueState.isShuffled !== suivant.isShuffled) await queueState.setIsShuffled(suivant.isShuffled);
+    if ($queueState.repeatMode !== suivant.repeatMode) await queueState.setRepeatMode(suivant.repeatMode);
   }
-  const repeatLabel = $derived(
-    $queueState.repeatMode === "one" ? $t("player.repeat_one") : $queueState.repeatMode === "all" ? $t("player.repeat_all") : $t("player.repeat_off"),
-  );
   function seek(p: number) {
     if (duration) playerService.seekTo((p / 100) * duration);
   }
@@ -100,10 +101,6 @@
     </div>
 
     <div class="mt-5 flex items-center justify-center gap-2">
-      <button type="button" class="{ic} {$queueState.isShuffled ? on : ''}" title={$t("player.shuffle")} aria-label={$t("player.shuffle")} aria-pressed={$queueState.isShuffled}
-              onclick={() => queueState.setIsShuffled(!$queueState.isShuffled)}>
-        <Icon icon="material-symbols-light:shuffle-rounded" width="22" />
-      </button>
       <button type="button" class={ic} title={$t("player.prev")} aria-label={$t("player.prev")} onclick={() => playerService.prevTrack()}>
         <Icon icon="material-symbols-light:skip-previous-rounded" width="30" />
       </button>
@@ -115,8 +112,8 @@
       <button type="button" class={ic} title={$t("player.next")} aria-label={$t("player.next")} onclick={() => playerService.nextTrack()}>
         <Icon icon="material-symbols-light:skip-next-rounded" width="30" />
       </button>
-      <button type="button" class="{ic} {$queueState.repeatMode !== 'off' ? on : ''}" title={repeatLabel} aria-label={repeatLabel} onclick={cycleRepeat}>
-        <Icon icon={$queueState.repeatMode === "one" ? "material-symbols-light:repeat-one-rounded" : "material-symbols-light:repeat-rounded"} width="22" />
+      <button type="button" class="{ic} {modeLecture !== 'sequence' ? on : ''}" title={libelleMode} aria-label={libelleMode} onclick={changerMode}>
+        <Icon icon={playModeIcon(modeLecture)} width="22" />
       </button>
     </div>
 

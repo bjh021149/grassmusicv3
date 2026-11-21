@@ -22,7 +22,7 @@ const KEY_NAME: &str = "dlna_friendly_name";
 const KEY_PORT: &str = "dlna_port";
 const KEY_UUID: &str = "dlna_uuid";
 
-const DEFAULT_NAME: &str = "RustMusic Media Server";
+const DEFAULT_NAME: &str = "GrassMusic Media Server";
 const DEFAULT_PORT: u16 = 8200;
 
 // ─── Public type returned to the frontend ──────────────────────────────
@@ -226,7 +226,7 @@ fn log_dlna_start_failure(err: &crate::core::dlna_server::error::DlnaError, port
         log::error!(
             "DLNA auto-start: port {port} déjà utilisé.\n\
              Causes possibles :\n\
-             • Une instance précédente de RustMusic est encore en cours d'exécution.\n\
+             • Une instance précédente de GrassMusic est encore en cours d'exécution.\n\
              • Un autre serveur DLNA tourne sur ta machine (Plex, Jellyfin, MiniDLNA,\n\
                Windows Media Player Network Sharing).\n\
              • Un autre processus écoute sur ce port.\n\

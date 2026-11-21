@@ -58,19 +58,20 @@
 
 <!-- ─── Carte d'identité ─── -->
 <OptionGroup>
-  <OptionBlock keywords="rustmusic version {$t('about.tagline')} {statut}" class="relative overflow-hidden flex items-center gap-5 p-6 max-sm:flex-col max-sm:items-start">
+  <OptionBlock keywords="grassmusic version {$t('about.tagline')} {statut}" class="relative overflow-hidden flex items-center gap-5 p-6 max-sm:flex-col max-sm:items-start">
     <div class="pointer-events-none absolute -top-28 -right-20 w-72 h-72 rounded-full bg-(--rg-g) opacity-12 blur-[80px]" aria-hidden="true"></div>
     <div class="relative flex-1 min-w-0 leading-[1.2]">
-      <p class="text-[30px] font-extrabold tracking-[-0.02em] text-(--rg-tx)">Rust<span class="text-(--rg-gtx)">Music</span></p>
+      <p class="text-[30px] font-extrabold tracking-[-0.02em] text-(--rg-tx)">Grass<span class="text-(--rg-gtx)">Music</span></p>
       <p class="mt-1.5 text-sm text-(--rg-mu)">{$t("about.tagline")}</p>
       <div class="mt-3.5 flex flex-wrap items-center gap-2">
         <Badge tone="green">v{__APP_VERSION__}</Badge>
         <Badge tone="amber">{$t("settings.beta_badge")}</Badge>
         <span class="text-[13px] {installer ? 'text-(--rg-gtx)' : 'text-(--rg-mu)'}">{statut}</span>
       </div>
+      <!-- 开发者署名：上游信息已清除，保留位置。取消下面 <a> 的注释并填入你自己的名字与主页即可恢复。 -->
       <p class="mt-3.5 text-[13px] text-(--rg-mu)">
         {$t("about.developed_by")}
-        <a href="https://larevuegeek.fr" target="_blank" rel="noopener noreferrer" class="font-semibold text-(--rg-tx2) hover:text-(--rg-gtx) transition-colors">LaRevueGeeK</a>
+        <!-- <a href="" target="_blank" rel="noopener noreferrer" class="font-semibold text-(--rg-tx2) hover:text-(--rg-gtx) transition-colors">Nom</a> -->
       </p>
     </div>
     {#if !$platformFeatures.flatpak}
@@ -95,7 +96,7 @@
     <div class="pointer-events-none absolute -top-24 -right-16 w-60 h-60 rounded-full bg-amber-500 opacity-10 blur-[70px]" aria-hidden="true"></div>
     <p class="relative text-[13px] leading-relaxed text-(--rg-mu) max-w-xl">{$t("support.about_text")}</p>
     <div class="relative mt-4 flex flex-wrap gap-2">
-      {#each soutiens as lien (lien.href)}
+      {#each soutiens as lien (lien.icon)}
         <a
           href={lien.href}
           target="_blank"

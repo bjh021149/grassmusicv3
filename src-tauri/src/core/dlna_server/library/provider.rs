@@ -15,7 +15,7 @@ use async_trait::async_trait;
 
 use crate::core::dlna_server::error::DlnaError;
 
-/// Lightweight library record (the top-level RustMusic concept).
+/// Lightweight library record (the top-level GrassMusic concept).
 /// One DLNA root container per library when the user has multiple.
 #[derive(Debug, Clone)]
 pub struct DlnaLibrary {

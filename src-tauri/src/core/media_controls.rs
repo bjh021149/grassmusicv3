@@ -79,8 +79,8 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     let hwnd: Option<*mut std::os::raw::c_void> = None;
 
     let config = PlatformConfig {
-        dbus_name: "rustmusic",
-        display_name: "RustMusic",
+        dbus_name: "grassmusic",
+        display_name: "GrassMusic",
         hwnd,
     };
 

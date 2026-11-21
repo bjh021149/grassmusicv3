@@ -167,7 +167,7 @@ async fn start(app: &AppHandle, path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-/// Radio sur le lecteur : il lit lui-même le flux (ni différé, ni titre ICY côté RustMusic).
+/// Radio sur le lecteur : il lit lui-même le flux (ni différé, ni titre ICY côté GrassMusic).
 /// Un Sonos veut ses radios MP3 en `x-rincon-mp3radio://` (il gère alors le flux sans fin).
 pub async fn play_stream(app: AppHandle, url: &str, station: &str, codec: Option<&str>, logo: Option<&str>) -> Result<(), String> {
     let chosen = controller()?;

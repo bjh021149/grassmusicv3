@@ -814,6 +814,7 @@ pub async fn get_tracks(
 pub async fn mark_track_played(
     state: State<'_, AppState>,
     path: String,
+    profil_id: Option<i64>,
 ) -> Result<Option<crate::repository::library::library_track_repository::PlayStats>, String> {
     let touchees = LibraryTrackRepository::mark_played(&state.pool, &path)
         .await
@@ -834,6 +835,14 @@ pub async fn mark_track_played(
     // Morceau d'un serveur : l'écoute lui est aussi comptée (scrobble).
     let now = chrono::Utc::now().timestamp_millis();
     crate::commands::playlist::playlist_command::send_feedback(&state, path.clone(), Feedback::Scrobble(now));
+
+    // 统一媒体模型：路径 → media_id → `userdata.play_count += 1`。
+    // 失败不冒泡：计数属于旁路，写不进去也不该让「播放」这个动作失败。
+    let pid = profil_id.unwrap_or(1);
+    match crate::service::media::catalog_service::record_play_for_path(&state.pool, &path, pid).await {
+        Some(ud) => log::info!("♪ catalog userdata: {} 第 {} 次播放", ud.media_id, ud.play_count),
+        None => log::info!("♪ catalog userdata: 路径未识别，未记入媒体目录：{path}"),
+    }
 
     // Les nouvelles valeurs, pour que les listes ouvertes se mettent à jour sans rechargement.
     Ok(LibraryTrackRepository::find_play_stats(&state.pool, &path).await.ok().flatten())

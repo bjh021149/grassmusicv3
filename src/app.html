@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>RustMusic</title>
+    <title>GrassMusic</title>
     <script>
       // Thème appliqué AVANT le premier rendu.
       //
@@ -20,23 +20,40 @@
       // au chargement si les deux divergent, sans que personne ne le voie.
       (function () {
         try {
-          var mode = localStorage.getItem("rustmusic:theme") || "auto";
+          // Migration des clés de l'ancien nom (rustmusic:) vers le nouveau
+          // (grassmusic:) : copie une seule fois, sans écraser une valeur déjà
+          // enregistrée sous le nouveau nom. Évite de perdre thème, position du
+          // mini-lecteur et modèles de renommage lors de la mise à jour.
+          var legacyKeys = [
+            "theme", "contrast", "effects", "accent",
+            "micro-size", "micro-pos", "rename-pattern", "tree-pattern"
+          ];
+          for (var i = 0; i < legacyKeys.length; i++) {
+            var oldKey = "rustmusic:" + legacyKeys[i];
+            var newKey = "grassmusic:" + legacyKeys[i];
+            var oldVal = localStorage.getItem(oldKey);
+            if (oldVal !== null && localStorage.getItem(newKey) === null) {
+              localStorage.setItem(newKey, oldVal);
+            }
+          }
+
+          var mode = localStorage.getItem("grassmusic:theme") || "auto";
           var dark =
             mode === "dark" ||
             (mode === "auto" &&
               window.matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
 
-          if (localStorage.getItem("rustmusic:contrast") === "high") {
+          if (localStorage.getItem("grassmusic:contrast") === "high") {
             document.documentElement.setAttribute("data-contrast", "high");
           }
 
-          if (localStorage.getItem("rustmusic:effects") === "light") {
+          if (localStorage.getItem("grassmusic:effects") === "light") {
             document.documentElement.setAttribute("data-effets", "legers");
           }
 
           // Couleur d'accent choisie : nuances calculées au dernier lancement.
-          var accent = JSON.parse(localStorage.getItem("rustmusic:accent") || "null");
+          var accent = JSON.parse(localStorage.getItem("grassmusic:accent") || "null");
           if (accent) {
             for (var k in accent) document.documentElement.style.setProperty(k, accent[k]);
             document.documentElement.setAttribute("data-accent", "");
@@ -74,8 +91,8 @@
     %sveltekit.head%
   </head>
   <body class="bg-white dark:bg-zinc-950" data-sveltekit-preload-data="hover">
-    <div id="demarrage" aria-busy="true" aria-label="RustMusic">
-      <svg width="190" viewBox="0 0 141 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <div id="demarrage" aria-busy="true" aria-label="GrassMusic">
+      <svg width="200" viewBox="0 0 150 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
           <linearGradient id="rmDemarrage" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
             <stop offset="0%" style="stop-color: var(--acc-400, #34d369)" /><stop offset="100%" style="stop-color: var(--acc-500, #22c55e)" />
@@ -86,7 +103,7 @@
             <path class="rm-vert" d="M232 128v56a24 24 0 0 1-24 24h-16a24 24 0 0 1-24-24v-40a24 24 0 0 1 24-24h23.65a87.71 87.71 0 0 0-87-80H128a88 88 0 0 0-87.64 80H64a24 24 0 0 1 24 24v40a24 24 0 0 1-24 24H48a24 24 0 0 1-24-24v-56a104.11 104.11 0 0 1 177.89-73.34A103.4 103.4 0 0 1 232 128" />
           </svg>
         </g>
-        <text x="30" y="21" font-family="Inter Variable, Inter, system-ui, sans-serif" font-size="22" font-weight="800" letter-spacing="-1.2"><tspan class="rm-texte">Rust</tspan><tspan class="rm-vert">Music</tspan></text>
+        <text x="30" y="21" font-family="Inter Variable, Inter, system-ui, sans-serif" font-size="22" font-weight="800" letter-spacing="-1.2"><tspan class="rm-texte">Grass</tspan><tspan class="rm-vert">Music</tspan></text>
       </svg>
       <div class="anneau"></div>
     </div>

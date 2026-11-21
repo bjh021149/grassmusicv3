@@ -11,7 +11,7 @@ import {
   tabLink,
   readPlacement,
   rememberTab,
-  ongletCourant,
+  ongletBarre,
   resolveTabs,
 } from "#lib/config/libraryTabs";
 
@@ -20,7 +20,8 @@ let { replie = false }: { replie?: boolean } = $props();
 type Tuile = { cle: string; label: string; icone: string; actif: boolean; aller: () => void };
 
 const pathname = $derived(page.url.pathname);
-const ouvert = $derived(ongletCourant(pathname));
+// 入口层：四个视角都归到「音乐库」那一格。
+const ouvert = $derived(ongletBarre(pathname));
 const libraryId = $derived($libraryStore.librarySelected?.id ?? null);
 
 // « Les deux » = barre latérale + onglets en haut. En haut seul, l'accueil et les
@@ -31,22 +32,30 @@ const tuiles = $derived.by((): Tuile[] => {
     cle: "home", label: $t("nav.home"), icone: "material-symbols:home-outline-rounded",
     actif: pathname === "/", aller: () => nav("/"),
   };
+  // 歌单固定第二格：所有来源的歌单合集，不随「库内标签」勾选开关。
+  const playlists: Tuile = {
+    cle: "playlists", label: $t("nav.playlists"), icone: "material-symbols:queue-music-rounded",
+    actif: pathname === "/playlists" || pathname.startsWith("/playlist/") || pathname.startsWith("/online/playlists"),
+    aller: () => nav("/playlists"),
+  };
   const id = libraryId;
   // Bibliothèque distante : pas de vue Dossiers.
   const onglets = resolveTabs(readTabs($settingsStore.library_tabs))
+    .filter((o) => o.key !== "playlists")
     .filter((o) => !($libraryStore.librarySelected?.server_id && o.key === "folders"));
 
-  // Sans bibliothèque, les sections mènent à l'import ; les playlists, au profil, restent accessibles.
+  // Sans bibliothèque, les sections mènent à l'import ; les playlists restent accessibles.
   if (id == null) {
     const section = pathname === "/import" ? page.url.searchParams.get("section") : null;
-    return [accueil, ...onglets.map((o) => ({
+    return [accueil, playlists, ...onglets.map((o) => ({
       cle: o.key, label: $t(o.labelKey), icone: o.icon,
-      actif: o.key === "playlists" ? ouvert === o.key : section === o.key,
-      aller: () => nav(o.key === "playlists" ? "/playlists" : `/import?section=${o.key}`),
+      // « 音乐库 » n'est pas une section : l'import démarre sur les morceaux.
+      actif: section === (o.key === "library" ? "tracks" : o.key),
+      aller: () => nav(`/import?section=${o.key === "library" ? "tracks" : o.key}`),
     }))];
   }
 
-  return [accueil, ...onglets.map((o) => ({
+  return [accueil, playlists, ...onglets.map((o) => ({
     cle: o.key, label: $t(o.labelKey), icone: o.icon, actif: ouvert === o.key,
     aller: () => { rememberTab(id, o.key); nav(tabLink(id, o.key)); },
   }))];

@@ -282,7 +282,7 @@ mod tests {
         ServerRepository::attach_library(&pool, lib.id, sid, &folder.id).await.unwrap();
         let _ = ServerInfo::default();
 
-        let covers = std::env::temp_dir().join("rustmusic-test-covers");
+        let covers = std::env::temp_dir().join("grassmusic-test-covers");
         static TASK: crate::helper::task::Task = crate::helper::task::Task::new();
         let token = TASK.start().unwrap();
         let mut writes = 0;
@@ -315,7 +315,7 @@ mod tests {
         let lib = LibraryRepository::insert_library(&pool, &LibraryCreate { profil_id: 1, name: "Démo".into(), description: None }).await.unwrap();
         ServerRepository::attach_library(&pool, lib.id, sid, &folder.id).await.unwrap();
 
-        let covers = std::env::temp_dir().join("rustmusic-test-covers");
+        let covers = std::env::temp_dir().join("grassmusic-test-covers");
         static TASK: crate::helper::task::Task = crate::helper::task::Task::new();
         let token = TASK.start().unwrap();
         let (total, _) = run(&pool, &covers, lib.id, &token, |_| {}).await.unwrap();
@@ -352,7 +352,7 @@ mod tests {
         let lib = LibraryRepository::insert_library(&pool, &LibraryCreate { profil_id: 1, name: folder.name.clone(), description: None }).await.unwrap();
         ServerRepository::attach_library(&pool, lib.id, sid, &folder.id).await.unwrap();
 
-        let covers = std::env::temp_dir().join("rustmusic-test-covers");
+        let covers = std::env::temp_dir().join("grassmusic-test-covers");
         static TASK: crate::helper::task::Task = crate::helper::task::Task::new();
         let token = TASK.start().unwrap();
         let t0 = std::time::Instant::now();

@@ -61,7 +61,7 @@ impl Detenteur {
 
     #[zbus(property)]
     fn application_name(&self) -> String {
-        "RustMusic".into()
+        "GrassMusic".into()
     }
 
     #[zbus(property)]

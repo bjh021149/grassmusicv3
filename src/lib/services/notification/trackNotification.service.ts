@@ -78,7 +78,7 @@ async function fireNotification(track: QueueTrack) {
   if (!ok) return;
 
   const icon = await resolveIconPath(track.cover);
-  const title = track.title || "RustMusic";
+  const title = track.title || "GrassMusic";
   const body = track.artist ?? "";
 
   try {

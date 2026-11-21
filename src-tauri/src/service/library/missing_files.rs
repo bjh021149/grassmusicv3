@@ -292,7 +292,7 @@ mod tests {
     #[tokio::test]
     async fn a_file_renamed_on_disk_is_followed() {
         let pool = base().await;
-        let root = std::env::temp_dir().join(format!("rustmusic-relink-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("grassmusic-relink-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("avant")).unwrap();
         std::fs::create_dir_all(root.join("apres")).unwrap();

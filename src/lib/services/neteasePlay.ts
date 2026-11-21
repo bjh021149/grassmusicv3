@@ -7,6 +7,8 @@
  */
 import { toQueue } from "#lib/mapper/queue/mapQueueTrack";
 import { handlePlayTrack } from "#lib/actions/player/PlayerAction";
+import { musicApi } from "#lib/services/musicapi";
+import { withTimeout } from "#lib/helper/tools/asyncTools";
 import type { QueueTrack } from "#lib/types/db/queue/QueueTrack";
 
 export type NeteaseSong = {
@@ -33,6 +35,38 @@ export const coverOf = (song: NeteaseSong): string | undefined =>
 
 export const durationOf = (song: NeteaseSong): number => song.duration ?? song.dt ?? 0;
 
+/**
+ * `/search` 的曲目只带 `album.picId`，没有可用图片 URL；`/song/detail` 才有 `al.picUrl`。
+ *
+ * 封面必须写回歌曲对象本身：行内展示和入队播放读同一份数据，不再各维护一张
+ * `id → url` 映射表（那样搜索行有图、播放条却是默认占位图）。
+ */
+export async function withNeteaseCovers<T extends NeteaseSong>(songs: T[]): Promise<T[]> {
+  const missing = songs.filter((s) => s && !coverOf(s));
+  if (!missing.length) return songs;
+
+  const byId = new Map<string, string>();
+  for (let i = 0; i < missing.length; i += 60) {
+    const ids = missing.slice(i, i + 60).map((s) => String(s.id)).join(",");
+    try {
+      const detail = await withTimeout(musicApi.songDetail<any>(ids), 2500);
+      for (const s of (detail?.songs ?? [])) {
+        const url = s?.al?.picUrl ?? s?.album?.picUrl;
+        if (url) byId.set(String(s.id), url);
+      }
+    } catch {
+      // 详情接口不可用：保留原对象，播放/展示按无封面降级。
+    }
+  }
+
+  if (!byId.size) return songs;
+  return songs.map((s) => {
+    const url = byId.get(String(s.id));
+    if (!url || coverOf(s)) return s;
+    return { ...s, al: { name: s.al?.name ?? s.album?.name ?? "", picUrl: url } };
+  });
+}
+
 export function toNeteaseQueue(songs: NeteaseSong[]): QueueTrack[] {
   return toQueue(
     songs
@@ -49,7 +83,8 @@ export function toNeteaseQueue(songs: NeteaseSong[]): QueueTrack[] {
 
 /** 整份歌单入队，从 `index` 首开始播。 */
 export async function playNeteaseSongs(songs: NeteaseSong[], index = 0): Promise<void> {
-  const queue = toNeteaseQueue(songs);
+  // 搜索结果没有封面 URL；入队前统一补齐，播放条与大播放层才有图。
+  const queue = toNeteaseQueue(await withNeteaseCovers(songs));
   if (!queue.length) return;
   const i = Math.max(0, Math.min(index, queue.length - 1));
   await handlePlayTrack(queue[i].path, queue);

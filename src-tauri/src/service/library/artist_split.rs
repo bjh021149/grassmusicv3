@@ -573,16 +573,16 @@ mod tests {
     }
 
     /// Sur une copie de base réelle, avec MusicBrainz :
-    /// `RUSTMUSIC_DB_COPY=… cargo test --lib real_library_artists -- --ignored --nocapture`.
+    /// `GRASSMUSIC_DB_COPY=… cargo test --lib real_library_artists -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore]
     async fn real_library_artists() {
-        let path = std::env::var("RUSTMUSIC_DB_COPY").expect("RUSTMUSIC_DB_COPY");
+        let path = std::env::var("GRASSMUSIC_DB_COPY").expect("GRASSMUSIC_DB_COPY");
         let pool = SqlitePoolOptions::new().max_connections(1).connect(&format!("sqlite:{path}")).await.unwrap();
         sqlx::migrate!("./SQL/").run(&pool).await.unwrap();
         reload_rules(&pool).await;
-        // `RUSTMUSIC_NAMES="A|B"` : ces noms seulement, même déjà décidés.
-        let names = match std::env::var("RUSTMUSIC_NAMES") {
+        // `GRASSMUSIC_NAMES="A|B"` : ces noms seulement, même déjà décidés.
+        let names = match std::env::var("GRASSMUSIC_NAMES") {
             Ok(list) => list.split('|').map(str::to_string).collect(),
             Err(_) => candidates(&pool, false).await.unwrap(),
         };

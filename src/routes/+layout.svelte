@@ -3,12 +3,9 @@
 import { t } from "#lib/i18n";
 import "../app.css";
 import "#lib/icons/preload";
-import Sidebar from "#lib/components/sidebar/Sidebar.svelte";
-import SwitchTheme from "#lib/components/ui/input/SwitchTheme.svelte";
 import Player from "#lib/components/player/Player.svelte";
 import QueuePanel from "#lib/components/queue/QueuePanel.svelte";
 import AmpRemote from "#lib/components/remote/AmpRemote.svelte";
-import Icon from "@iconify/svelte";
 import SearchAutocomplete from "#lib/components/search/SearchAutocomplete.svelte";
 import Toast from "#lib/components/ui/toast/Toast.svelte";
 import UpdateBanner from "#lib/components/updater/UpdateBanner.svelte";
@@ -17,6 +14,7 @@ import { onMount } from "svelte";
 import { get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
 import { profilSelector } from "#lib/stores/profil/profil.store";
+import { syncNeteaseProfileIfDefault } from "#lib/services/profil/neteaseProfileSync";
 import { player } from "#lib/stores/player/player.store";
 import ProfilSelectorInput from "#lib/components/header/ProfilSelectorInput.svelte"
 import ProfilSelectorPopin from "#lib/components/header/ProfilSelectorPopin.svelte";
@@ -27,9 +25,7 @@ import { queueState } from "#lib/stores/queue/queueState.store";
 import { playerService } from "#lib/services/player/player.service";
 import { importProgressStore } from "#lib/stores/library/importProgress.store";
 import { settingsStore } from "#lib/stores/settings/settings.store";
-import { sidebarStore } from "#lib/stores/ui/sidebar.store";
 import LibraryTabs from "#lib/components/library/common/LibraryTabs.svelte";
-import { readPlacement } from "#lib/config/libraryTabs";
 import { taskProgressStore } from "#lib/stores/ui/taskProgress.store";
 import { artistImageReadyStore } from "#lib/stores/library/artistImageReady.store";
 import { refreshDlnaStatus } from "#lib/stores/dlna/dlna.store";
@@ -53,7 +49,6 @@ import MicroPlayer from "#lib/components/player/MicroPlayer.svelte";
 import { miniPlayerActive, microPlayerActive, ensureNormalSize, toggleMiniPlayer } from "#lib/stores/ui/miniPlayer.store";
 import { resolveShortcuts, eventToBinding, findAction, type ShortcutAction } from "#lib/config/shortcuts";
 import { applyAccent } from "#lib/helper/theme/accent";
-import SleepTimerButton from "#lib/components/player/SleepTimerButton.svelte";
 import WhatsNewButton from "#lib/components/whatsnew/WhatsNewButton.svelte";
 import NowPlayingFull from "#lib/components/player/NowPlayingFull.svelte";
 import DecodeInfoPanel from "#lib/components/player/DecodeInfoPanel.svelte";
@@ -68,10 +63,9 @@ import { listen } from "@tauri-apps/api/event";
 import { preventShiftSelection } from "#lib/helper/tools/shiftSelection";
 import { volume, loadVolume, applyVolume } from "#lib/stores/player/volume.store";
 
-// Affichage du bouton sleep timer dans le header (désactivable dans les réglages).
-let showSleepTimer = $derived($settingsStore.show_sleep_timer !== 'false');
+// Affichage du bouton « nouveautés » dans le header (désactivable dans les réglages).
+// Le thème et le minuteur ont rejoint le menu du profil.
 let showWhatsNew = $derived($settingsStore.show_whats_new_button !== 'false');
-let showThemeToggle = $derived($settingsStore.show_theme_toggle !== 'false');
 import type { Snippet } from "svelte";
 
 let { children }: { children: Snippet } = $props();
@@ -81,11 +75,6 @@ let { children }: { children: Snippet } = $props();
 // bas reste visible pour continuer à contrôler la lecture.
 let isFullPageRoute = $derived(page.url.pathname.startsWith('/settings'));
 
-// « En haut » comme « Les deux » : la rangée suit partout. Seul « À gauche »
-// s'en passe, la barre latérale portant alors les sections.
-const tabsEnHaut = $derived(
-  !isFullPageRoute && readPlacement($settingsStore.library_tabs_position) !== 'sidebar'
-);
 const dansLaBibliotheque = $derived(page.url.pathname.startsWith('/library/'));
 // Les réglages gèrent eux-mêmes le fondu entre sections : leur navigation reste en place.
 // Dans une bibliothèque, son layout reste monté : le fondu des pages se fait dans ce layout.
@@ -102,11 +91,6 @@ $effect(() => {
 
 onMount(openExternalLinks);
 onMount(() => void loadVolume());
-// 网易红心：启动时拉取登录 uid 与喜欢列表（失败静默，不影响离线使用）。
-onMount(async () => {
-  const { loadLikedState } = await import("#lib/stores/netease/liked.store");
-  void loadLikedState();
-});
 
 onMount(preventShiftSelection);
 onMount(preventNativeContextMenu);
@@ -144,6 +128,19 @@ onMount(async () => {
   await settingsStore.init();
 
   await profilSelector.init();
+
+  // 默认档案（name=Default / 无头像）且网易已登录时，套用其昵称与头像。
+  // 网络请求不阻塞启动：服务不可达时保持默认资料，等待下次启动重试。
+  void syncNeteaseProfileIfDefault();
+
+  // 网易红心：拉登录 uid + 喜欢列表，再把「我喜欢的音乐」镜像到本地 Liked tracks。
+  // 必须在 profile 之后（镜像要 profilId）；失败静默，不影响离线使用。
+  {
+    const { loadLikedState, syncNeteaseLikedToLocal } = await import("#lib/stores/netease/liked.store");
+    await loadLikedState();
+    void syncNeteaseLikedToLocal();
+  }
+
   await libraryStore.init();
   // Serveurs : pastille verte ou rouge sur les bibliothèques distantes.
   serverStore.watch();
@@ -195,7 +192,7 @@ onMount(async () => {
   // Le `playback-preparing` event est désormais écouté par taskProgressStore
   // (déjà init plus haut), pas besoin d'un listener dédié.
 
-  // `RustMusic /play`, ou lecture au démarrage : après les préférences de sortie, pour partir sur la bonne.
+  // `GrassMusic /play`, ou lecture au démarrage : après les préférences de sortie, pour partir sur la bonne.
   initLaunchCommands().catch((e) => console.warn('[startup] commandes de lancement :', e));
 
   // Scan automatique au démarrage si activé
@@ -222,9 +219,6 @@ onDestroy(() => {
   trackNotificationService.destroy();
   mediaControlsService.disable().catch(() => {});
 });
-
-function goBack() { history.back(); }
-function goForward() { history.forward(); }
 
 // Raccourcis clavier globaux
 // Page à retrouver en sortant des réglages.
@@ -282,90 +276,26 @@ function handleKeydown(e: KeyboardEvent) {
 <main class="w-screen h-screen flex flex-col bg-(--c-fond) dark:bg-zinc-950 text-gray-900 dark:text-gray-100 overflow-hidden">
   <!-- Barre unique : la barre de titre porte la navigation, la recherche et les
        actions. Les pages plein écran (réglages) n'en gardent que la marque. -->
-  <Titlebar avecSidebar={!isFullPageRoute}>
-    {#if !isFullPageRoute}
-      <!-- Burger (mobile) -->
-      <button
-        onclick={() => sidebarStore.toggle()}
-        class="flex md:hidden items-center justify-center w-9 h-9 rounded-lg cursor-pointer transition-colors
-               text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/60 dark:hover:bg-white/8"
-        aria-label={$t("common.menu")}
-      >
-        <Icon icon={$sidebarStore.open ? "lucide:x" : "lucide:menu"} class="h-5 w-5" />
-      </button>
-
-      <div class="hidden sm:flex items-center gap-0.5">
-        {#each [
-          { action: goBack, icone: "heroicons:chevron-left", label: "Retour" },
-          { action: goForward, icone: "heroicons:chevron-right", label: "Suivant" },
-        ] as nav (nav.label)}
-          <button
-            onclick={nav.action}
-            class="flex items-center justify-center w-8 h-8 rounded-lg cursor-pointer transition-colors
-                   text-[#1a1c1a] dark:text-neutral-400 hover:text-black dark:hover:text-white
-                   hover:bg-[#e5e1d8] dark:hover:bg-white/8"
-            aria-label={nav.label}
-            title={nav.label}
-          >
-            <Icon icon={nav.icone} class="h-5 w-5" />
-          </button>
-        {/each}
-      </div>
-
-      <!-- La recherche passe avant le reste : nom du profil et « Ctrl K » cèdent d'abord. -->
-      <div class="flex-1 min-w-40 max-w-140">
-        <SearchAutocomplete />
-      </div>
-
-      <div class="ml-auto shrink-0 flex items-center gap-1 md:gap-2">
-        {#if showSleepTimer}
-          <SleepTimerButton />
-        {/if}
+  <Titlebar>
+    {#snippet nav()}
+      {#if !isFullPageRoute}
+        <LibraryTabs libraryId={($libraryStore.librarySelected?.id as number | undefined) ?? null} />
+      {/if}
+    {/snippet}
+    {#snippet search()}
+      {#if !isFullPageRoute}<SearchAutocomplete />{/if}
+    {/snippet}
+    {#snippet actions()}
+      {#if !isFullPageRoute}
         {#if showWhatsNew}<WhatsNewButton />{/if}
-        {#if showThemeToggle}<SwitchTheme />{/if}
         <ProfilSelectorInput />
-      </div>
-    {/if}
+      {/if}
+    {/snippet}
   </Titlebar>
   <div class="flex grow overflow-hidden relative">
 
-    <!-- ═══ SIDEBAR : fixe sur desktop, overlay sur mobile ═══ -->
-
-    <!-- Backdrop mobile (ferme la sidebar au clic) -->
-    {#if $sidebarStore.open && !isFullPageRoute}
-      <button
-        type="button"
-        class="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm cursor-default
-               md:hidden"
-        onclick={() => sidebarStore.close()}
-        aria-label={$t("menu.close_menu")}
-      ></button>
-    {/if}
-
-    <!-- Sidebar app (cachée en mode pleine page /settings) -->
-    {#if !isFullPageRoute}
-      <div class="
-        fixed md:relative z-40 md:z-auto
-        h-full
-        transition-transform duration-300 ease-out
-        {$sidebarStore.open ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-      ">
-        <Sidebar />
-      </div>
-    {/if}
-
     <!-- ═══ CONTENU PRINCIPAL ═══ -->
     <div class="grow overflow-hidden flex flex-col min-w-0">
-
-      <!-- Accueil et sections en haut (« en haut » ou « les deux ») ; commandes de vue dans la bibliothèque seulement. -->
-      {#if tabsEnHaut}
-        <div class="shrink-0 px-3 md:px-6 py-2
-                    bg-neutral-100/50 dark:bg-white/2
-                    border-y border-neutral-200/60 dark:border-white/6">
-          <!-- Les commandes de vue et de sélection vivent dans chaque page, plus dans cette ligne. -->
-          <LibraryTabs libraryId={($libraryStore.librarySelected?.id as number | undefined) ?? null} />
-        </div>
-      {/if}
 
       <!-- Contenu scrollable avec transition -->
       <div class="flex-1 overflow-hidden">

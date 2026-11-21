@@ -18,3 +18,8 @@ musicapi.config.json
 # Editor / OS
 .DS_Store
 *.log
+
+# WorkBuddy 项目数据与接口调研中间产物
+.workbuddy/
+probe/
+app-icon-preview.png

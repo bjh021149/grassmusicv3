@@ -18,7 +18,7 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 // CSS vide à la place ; le composant apporte ses styles quand il est compilé.
 /** @type {import("vite").Plugin} */
 const stylesSvelteManquants = {
-  name: "rustmusic:styles-svelte-manquants",
+  name: "grassmusic:styles-svelte-manquants",
   enforce: "post",
   load(id) {
     if (/\.svelte\?(?:.*&)?type=style\b/.test(id)) return "";

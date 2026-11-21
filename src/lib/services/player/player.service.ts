@@ -851,12 +851,17 @@ class PlayerService {
             // reprise. Sans `await` — la position ne doit pas retarder le
             // sondage, et son échec ne regarde pas la lecture.
             if (get(player).pathFile && current - positionEnregistree >= 5) {
+                // 这一段真正听了多久：正常播放时差值就是秒数；跳转会让差值
+                // 突然变大，那不是「听」，所以超过 30 秒的跳变不计入。
+                const ecart = current - positionEnregistree;
+                const listenedMs = ecart > 0 && ecart <= 30 ? Math.round(ecart * 1000) : 0;
                 positionEnregistree = current;
                 invoke('save_playback_position', {
                     profilId: currentProfilId() ?? 0,
                     path: get(player).pathFile,
                     position: current,
                     duration: total,
+                    listenedMs,
                 }).catch(() => {});
             }
 
@@ -876,7 +881,10 @@ class PlayerService {
                 // Sans `await` : un compteur ne doit pas retarder le sondage de
                 // position, et son échec ne regarde pas la lecture.
                 const chemin = p.pathFile;
-                invoke<PlayStats | null>('mark_track_played', { path: chemin })
+                invoke<PlayStats | null>('mark_track_played', {
+                    path: chemin,
+                    profilId: currentProfilId() ?? null,
+                })
                     .then((s) => { if (s) playStats.set(chemin, s); })
                     .catch(e => console.error('Compteur d\'écoutes :', e));
             }

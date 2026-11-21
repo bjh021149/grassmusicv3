@@ -36,6 +36,29 @@ import { currentSource } from "#lib/stores/source/source.store";
 import { sidebarOrganize } from "#lib/stores/ui/sidebarOrganize.store";
 import { radioStore } from "#lib/stores/radio/radio.store";
 import RadioLogo from "#lib/components/radio/RadioLogo.svelte";
+import { musicApi } from "#lib/services/musicapi";
+
+// 统一歌单目录里置顶的云歌单（pin 后显示在「在线」节下）。
+type CloudPinned = {
+  id: number;
+  name: string;
+  remote_id: string | null;
+  cover_url?: string | null;
+  cover_override?: string | null;
+  track_count: number;
+};
+let cloudPinned = $state<CloudPinned[]>([]);
+const coverOfPinned = (p: CloudPinned) => p.cover_override || p.cover_url || null;
+async function loadCloudPinned() {
+  try {
+    const r: any = await musicApi.playlistSources("netease");
+    cloudPinned = (Array.isArray(r?.sources) ? r.sources : []).filter(
+      (s: CloudPinned & { kind?: string; pinned?: number }) => s.kind === "netease" && s.pinned,
+    );
+  } catch {
+    cloudPinned = [];
+  }
+}
 
 const pathname = $derived(page.url.pathname);
 const replie = $derived($settingsStore.sidebar_collapsed === 'true');
@@ -73,7 +96,9 @@ const ordre = $derived.by((): Section[] => {
   const choisi = (Array.isArray(lu) ? lu : []).filter((s): s is Section => TOUTES.includes(s as Section));
   return [...new Set([...choisi, ...TOUTES])];
 });
-const visible = (s: Section) => s === 'playlists' ? montrerPlaylists : s === 'online' ? true : libraryId != null;
+// 「在线」节只剩播客与电台：歌单已并入「播放列表」，没有内容时整节不出现。
+const visible = (s: Section) =>
+  s === 'playlists' ? montrerPlaylists : s === 'online' ? (podcastsActifs || radiosActives) : libraryId != null;
 const sections = $derived(ordre.filter(visible));
 const sectionTitle = (s: Section) => s === 'playlists' ? $t('nav.playlists') : s === 'online' ? $t('online.kicker') : $t('sidebar.pinned');
 const epinglees = $derived($playlistStore.playlists.filter((p) => p.pinned && !p.is_mix));
@@ -174,6 +199,8 @@ function nav(path: string) {
 }
 
 $effect(() => { pinsStore.load(libraryId); });
+// 导航后刷新置顶云歌单（pin 可能刚在歌单墙改动过）。
+$effect(() => { pathname; void loadCloudPinned(); });
 
 onMount(() => {
   liked.refresh();
@@ -213,6 +240,23 @@ onMount(() => {
     {/if}
 
     {#each elementsPlaylists as k (k)}{@render lignePlaylist(k, false)}{/each}
+
+    <!-- 云端歌单与本地歌单同列一栏：来源只是属性，不是另一个页面。 -->
+    {#each cloudPinned as p (p.id)}
+      <SidebarRow
+        titre={p.name}
+        sousTitre={$t('nplaylist.tracks').replace('{n}', String(p.track_count ?? 0))}
+        {replie}
+        actif={pathname === `/online/playlists/${p.remote_id}`}
+        onclick={() => nav(`/online/playlists/${p.remote_id}`)}
+      >
+        {#snippet vignette()}
+          <SidebarThumbnail
+            couvertures={coverOfPinned(p) ? [coverOfPinned(p) as string] : []}
+            couleur="#a855f7" icone="material-symbols:album-rounded" />
+        {/snippet}
+      </SidebarRow>
+    {/each}
 {/snippet}
 
 {#snippet lignePlaylist(k: string, edite: boolean)}
@@ -250,30 +294,9 @@ onMount(() => {
 
 {#snippet secOnline()}
       {#if !replie}
-        <SidebarTitle titre={$t('online.kicker')} aide={$t('online.subtitle')} onclick={() => nav('/online')} />
+        <SidebarTitle titre={$t('online.kicker')} aide={$t('online.subtitle')} />
       {/if}
-      <SidebarRow
-        titre={$t('online.title')}
-        sousTitre={$t('online.subtitle')}
-        {replie}
-        actif={pathname === '/online'}
-        onclick={() => nav('/online')}
-      >
-        {#snippet vignette()}
-          <SidebarThumbnail couvertures={[]} couleur="#0ea5e9" icone="material-symbols:cloud-sync-rounded" />
-        {/snippet}
-      </SidebarRow>
-      <SidebarRow
-        titre={$t('nplaylist.title')}
-        sousTitre={$t('nplaylist.subtitle')}
-        {replie}
-        actif={pathname.startsWith('/online/playlists')}
-        onclick={() => nav('/online/playlists')}
-      >
-        {#snippet vignette()}
-          <SidebarThumbnail couvertures={[]} couleur="#a855f7" icone="material-symbols:library-music-rounded" />
-        {/snippet}
-      </SidebarRow>
+      <!-- 歌单不再单开一节：它已并入上面的「播放列表」（本地 / 网易云同栏）。 -->
       {#if podcastsActifs}
       <SidebarRow
         titre={$t('podcasts.title')}

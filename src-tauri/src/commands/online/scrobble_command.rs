@@ -31,13 +31,13 @@ pub async fn listenbrainz_set_now_playing(state: State<'_, AppState>, profil_id:
     scrobble_service::set_now_playing(&state.pool, profil_id, LISTENBRAINZ, on).await.map_err(db)
 }
 
-/// Cette compilation a-t-elle la clé d'API de RustMusic ? Sinon, chacun met la sienne.
+/// Cette compilation a-t-elle la clé d'API de GrassMusic ? Sinon, chacun met la sienne.
 #[tauri::command]
 pub fn lastfm_has_builtin_key() -> bool {
     crate::core::scrobble::lastfm::builtin().is_some()
 }
 
-/// Rend la page Last.fm où autoriser RustMusic ; `api_key` et `api_secret` : la clé personnelle, facultative.
+/// Rend la page Last.fm où autoriser GrassMusic ; `api_key` et `api_secret` : la clé personnelle, facultative.
 #[tauri::command]
 pub async fn lastfm_begin(profil_id: i64, api_key: Option<String>, api_secret: Option<String>) -> Result<String, String> {
     scrobble_service::lastfm_begin(profil_id, api_key.zip(api_secret)).await

@@ -3,10 +3,10 @@ fn main() {
     tauri_build::build()
 }
 
-/// Clé d'API Last.fm de RustMusic : les variables d'environnement si elles existent, sinon le fichier
+/// Clé d'API Last.fm de GrassMusic : les variables d'environnement si elles existent, sinon le fichier
 /// `keys/lastfm.local` (ignoré par Git). Sans l'un ni l'autre, l'appli demande à chacun sa propre clé.
 fn lastfm_key() {
-    const NAMES: [&str; 2] = ["RUSTMUSIC_LASTFM_API_KEY", "RUSTMUSIC_LASTFM_API_SECRET"];
+    const NAMES: [&str; 2] = ["GRASSMUSIC_LASTFM_API_KEY", "GRASSMUSIC_LASTFM_API_SECRET"];
     const FILE: &str = "keys/lastfm.local";
     for name in NAMES {
         println!("cargo:rerun-if-env-changed={name}");

@@ -87,7 +87,7 @@ pub fn read_bundle(contenu: &str) -> Result<ExportBundle, String> {
 
     if bundle.format != FORMAT {
         return Err(format!(
-            "Ce fichier n'est pas un export RustMusic (nature « {} »).",
+            "Ce fichier n'est pas un export GrassMusic (nature « {} »).",
             bundle.format
         ));
     }
@@ -317,7 +317,16 @@ pub async fn apply(
                 // conserve le chemin du fichier même s'il ne correspond à aucune
                 // piste connue, exactement comme le fait l'application.
                 let cache_id = LibraryCacheRepository::get_library_cache_id_by_path(pool, &piste.path).await?;
-                TrackLikedRepository::insert_if_absent(pool, &piste.path, pid, cache_id).await?;
+                // 导入来的收藏是「用户自己的心」，来源记 local：
+                // 网易对账不会因为账号 likelist 里没有它就把删掉。
+                TrackLikedRepository::insert_if_absent(
+                    pool,
+                    &piste.path,
+                    pid,
+                    cache_id,
+                    crate::repository::playlist::track_liked_repository::ORIGIN_LOCAL,
+                )
+                .await?;
             }
         }
     }

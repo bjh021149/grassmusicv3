@@ -1,4 +1,5 @@
 pub mod library;
+pub mod media;
 pub mod export;
 pub mod playlist;
 pub mod podcast;

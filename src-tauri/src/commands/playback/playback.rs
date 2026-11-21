@@ -1,4 +1,4 @@
-//! Aiguillage de la lecture : le lecteur de RustMusic (carte son ou AirPlay) ou un
+//! Aiguillage de la lecture : le lecteur de GrassMusic (carte son ou AirPlay) ou un
 //! lecteur réseau UPnP qui lit lui-même les fichiers. Chaque action traite les deux
 //! cas par un `match` : une nouvelle cible ne compile pas tant qu'elle n'est pas gérée.
 
@@ -15,7 +15,7 @@ use crate::core::settings_manager::settings_manager::SettingsManager;
 /// Qui joue.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
-    /// Le lecteur de RustMusic ; AirPlay n'en est qu'une sortie.
+    /// Le lecteur de GrassMusic ; AirPlay n'en est qu'une sortie.
     Local,
     /// Un lecteur UPnP/DLNA choisi comme sortie.
     Upnp,

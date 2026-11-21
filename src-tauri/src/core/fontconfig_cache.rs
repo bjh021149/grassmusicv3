@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn only_mismatched_caches_are_removed() {
-        let dir = std::env::temp_dir().join(format!("rustmusic-fc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("grassmusic-fc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a-le64.cache-12"), cache(12)).unwrap();

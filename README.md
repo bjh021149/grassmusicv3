@@ -1,7 +1,7 @@
 # GrassMusic
 
-基于 [RustMusic](https://github.com/larevuegeek/rustmusic-desktop) 的 Tauri 2 + Svelte 音乐播放器，
-在保留其**本地播放**与**本地索引生成**能力的基础上，接入三套后端：
+一个独立的 Tauri 2 + Svelte 音乐播放器。架构思路参考了同类开源播放器，
+在本地播放与本地索引生成能力之上，接入三套后端：
 
 | 后端 | 地址 | 用途 |
 |------|------|------|

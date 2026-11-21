@@ -20,18 +20,9 @@
   import TogglePill from "#lib/components/ui/input/TogglePill.svelte";
   import ToggleSwitch from "#lib/components/ui/input/ToggleSwitch.svelte";
   import ThemePreview from "#lib/components/settings/ThemePreview.svelte";
-  import SidebarPreview from "#lib/components/settings/SidebarPreview.svelte";
-  import LibraryLayoutPreview from "#lib/components/settings/LibraryLayoutPreview.svelte";
   import WindowControlsPreview from "#lib/components/settings/WindowControlsPreview.svelte";
   import AccentPicker from "#lib/components/ui/input/AccentPicker.svelte";
-  import {
-    ONGLETS_BIBLIOTHEQUE,
-    ORDRE_ONGLETS,
-    readTabs,
-    readPlacement,
-    type LibraryTabKey,
-    type PlacementOnglets,
-  } from "#lib/config/libraryTabs";
+  import { ONGLETS, ORDRE_ONGLETS, readTabs, type LibraryTabKey } from "#lib/config/libraryTabs";
   import {
     getRenderMode,
     setRenderMode,
@@ -49,12 +40,6 @@
     { valeur: "light", labelKey: "settings.theme_light" },
     { valeur: "dark", labelKey: "settings.theme_dark" },
   ];
-
-  // ─── Barre latérale ───
-  const ouvrir = $derived($settingsStore.show_open_buttons === "true");
-  const playlists = $derived(visible("show_sidebar_playlists"));
-  const albums = $derived(visible("show_pinned_albums"));
-  const artistes = $derived(visible("show_pinned_artists"));
 
   // ─── Listes automatiques : l'accueil ne montre plus que les récents. ───
   const favoris = $derived(visible("show_favorites"));
@@ -76,13 +61,8 @@
   ]);
 
   // ─── Sections de la bibliothèque ───
-  const placement = $derived(readPlacement($settingsStore.library_tabs_position));
+  // 侧栏已移除，分区导航固定在顶部；这里只剩「显示哪些标签」。
   const ongletsRetenus = $derived(readTabs($settingsStore.library_tabs));
-  const placements: { valeur: PlacementOnglets; labelKey: string }[] = [
-    { valeur: "sidebar", labelKey: "settings.library_nav_sidebar" },
-    { valeur: "top", labelKey: "settings.library_nav_top" },
-    { valeur: "both", labelKey: "settings.library_nav_both" },
-  ];
 
   /** Conserve l'ordre d'origine : la voir sauter en dernier désorienterait. */
   function toggleTab(cle: LibraryTabKey) {
@@ -247,27 +227,6 @@
   </OptionItem>
 </OptionGroup>
 
-<!-- ─── Barre latérale, avec son aperçu ─── -->
-<OptionGroup foldKey="settings.sidebar_group" title={$t("settings.sidebar_group")} hint={$t("settings.sidebar_group_hint")}>
-  <div class="grid grid-cols-[minmax(0,1fr)_200px] max-md:grid-cols-1">
-    <div class="rg-lignes border-r border-(--rg-line) max-md:border-r-0">
-      {#each [
-        { cle: "show_open_buttons" as const, titre: $t("settings.open_buttons"), desc: $t("settings.open_buttons_desc"), actif: ouvrir },
-        { cle: "show_sidebar_playlists" as const, titre: $t("settings.sidebar_playlists"), desc: $t("settings.sidebar_playlists_desc"), actif: playlists },
-        { cle: "show_pinned_albums" as const, titre: $t("settings.pinned_albums"), desc: $t("settings.pinned_albums_desc"), actif: albums },
-        { cle: "show_pinned_artists" as const, titre: $t("settings.pinned_artists"), desc: $t("settings.pinned_artists_desc"), actif: artistes },
-      ] as ligne (ligne.cle)}
-        <OptionItem title={ligne.titre} desc={ligne.desc} keywords="sidebar" onclick={() => settingsStore.toggle(ligne.cle)}>
-          <ToggleSwitch checked={ligne.actif} label={ligne.titre} onclick={() => settingsStore.toggle(ligne.cle)} />
-        </OptionItem>
-      {/each}
-    </div>
-    <div class="max-md:hidden">
-      <SidebarPreview {ouvrir} {playlists} {albums} {artistes} />
-    </div>
-  </div>
-</OptionGroup>
-
 <!-- ─── Listes et favoris ─── -->
 <OptionGroup foldKey="settings.lists_group" title={$t("settings.lists_group")} hint={$t("settings.lists_group_hint")}>
   {#each listes as liste (liste.icone)}
@@ -306,27 +265,14 @@
 
 <!-- ─── Navigation de la bibliothèque ─── -->
 <OptionGroup foldKey="settings.library_nav" title={$t("settings.library_nav")} hint={$t("settings.library_nav_hint")}>
-  <OptionBlock keywords="{$t('settings.library_nav')} {$t('settings.library_nav_hint')} {placements.map((p) => $t(p.labelKey)).join(' ')}" class="p-4">
-    <div class="grid grid-cols-3 gap-3" role="radiogroup" aria-label={$t("settings.library_nav")}>
-      {#each placements as p (p.valeur)}
-        <ChoiceCard
-          label={$t(p.labelKey)}
-          selected={placement === p.valeur}
-          onclick={() => settingsStore.set("library_tabs_position", p.valeur)}
-        >
-          <LibraryLayoutPreview placement={p.valeur} />
-        </ChoiceCard>
-      {/each}
-    </div>
-  </OptionBlock>
   <OptionBlock
-    keywords="{$t('settings.library_tabs_shown')} {$t('settings.library_tabs_note')} {ONGLETS_BIBLIOTHEQUE.map((o) => $t(o.labelKey)).join(' ')}"
+    keywords="{$t('settings.library_tabs_shown')} {$t('settings.library_tabs_note')} {ONGLETS.map((o) => $t(o.labelKey)).join(' ')}"
     class="px-5 py-4 leading-[1.2]"
   >
     <p class="text-[15px] font-semibold text-(--rg-tx)">{$t("settings.library_tabs_shown")}</p>
     <p class="mt-0.75 text-[13px] leading-[1.25] text-(--rg-mu) text-pretty">{$t("settings.library_tabs_note")}</p>
     <div class="mt-3 flex flex-wrap gap-1.5">
-      {#each ONGLETS_BIBLIOTHEQUE as onglet (onglet.key)}
+      {#each ONGLETS as onglet (onglet.key)}
         {@const coche = ongletsRetenus.includes(onglet.key)}
         {@const dernier = coche && ongletsRetenus.length === 1}
         <TogglePill

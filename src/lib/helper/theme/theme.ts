@@ -30,7 +30,7 @@ function remember(key: string, value: string) {
 }
 
 export function applyContrastMode(mode: ContrastMode) {
-    remember("rustmusic:contrast", mode);
+    remember("grassmusic:contrast", mode);
     const root = document.documentElement;
     if (mode === 'high') {
         root.setAttribute('data-contrast', 'high');
@@ -46,7 +46,7 @@ export function applyContrastMode(mode: ContrastMode) {
  * Voir les règles `[data-effets="legers"]` dans `app.css`.
  */
 export function applyLightEffects(legers: boolean) {
-    remember("rustmusic:effects", legers ? "light" : "full");
+    remember("grassmusic:effects", legers ? "light" : "full");
     const root = document.documentElement;
     if (legers) {
         root.setAttribute('data-effets', 'legers');
@@ -73,7 +73,7 @@ let mediaQueryListener: ((e: MediaQueryListEvent) => void) | null = null;
  * - 'auto' : suit la préférence système et écoute les changements en live
  */
 export function applyThemeMode(mode: ThemeMode) {
-    remember("rustmusic:theme", mode);
+    remember("grassmusic:theme", mode);
     cleanupAutoListener();
 
     if (mode === 'auto') {

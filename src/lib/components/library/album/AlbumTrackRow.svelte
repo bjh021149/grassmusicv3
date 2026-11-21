@@ -77,10 +77,11 @@ const ib = "w-8.5 h-8.5 shrink-0 flex items-center justify-center rounded-[9px] 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
     data-piste={track.id}
-    class="row-album-track group relative grid items-center gap-3.5 h-16 px-3 rounded-[10px] transition-colors
-           {jaquette ? 'grid-cols-[32px_46px_minmax(0,1fr)_48px_72px]' : 'grid-cols-[32px_minmax(0,1fr)_48px_72px]'}
+    class="row-album-track group relative grid items-center gap-3.5 px-3 rounded-[10px] transition-colors
+           {jaquette ? 'grid-cols-[32px_var(--cover,46px)_minmax(0,1fr)_48px_72px]' : 'grid-cols-[32px_minmax(0,1fr)_48px_72px]'}
            {coche ? 'bg-(--rg-creux-on)' : marque ? 'bg-(--rg-carte) shadow-[inset_0_0_0_1px_var(--rg-bd)]' : 'hover:bg-(--rg-carte)'}
            {selection.active ? 'cursor-pointer select-none' : 'cursor-default'}"
+    style="height: var(--row-h, 64px);"
     ondblclick={() => { if (!selection.active && !unClic) play(); }}
     onclick={handleClick}
     oncontextmenu={(e) => { e.preventDefault(); contextMenu = { x: e.clientX, y: e.clientY }; }}
@@ -103,7 +104,8 @@ const ib = "w-8.5 h-8.5 shrink-0 flex items-center justify-center rounded-[9px] 
     </div>
 
     {#if jaquette}
-        <div class="w-11.5 h-11.5 rounded-[7px] overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.2)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
+        <div class="rounded-[7px] overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.2)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.35)]"
+             style="width: var(--cover, 46px); height: var(--cover, 46px);">
             {#if track.thumbnail_path}
                 <CoverImg path={track.thumbnail_path} alt="" size="1x" class="w-full h-full object-cover" />
             {:else}

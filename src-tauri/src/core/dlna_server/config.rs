@@ -8,7 +8,7 @@ pub struct DlnaConfig {
     pub port: u16,
 
     /// User-visible name advertised in SSDP and shown in DLNA clients.
-    /// e.g. `"RustMusic on DESKTOP-1234"`.
+    /// e.g. `"GrassMusic on DESKTOP-1234"`.
     pub friendly_name: String,
 
     /// Stable UUID v4 for this server instance (advertised as USN).
@@ -24,7 +24,7 @@ impl Default for DlnaConfig {
     fn default() -> Self {
         Self {
             port: 8200,
-            friendly_name: "RustMusic Media Server".to_string(),
+            friendly_name: "GrassMusic Media Server".to_string(),
             uuid: uuid::Uuid::new_v4().to_string(),
             bind_address: IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
         }

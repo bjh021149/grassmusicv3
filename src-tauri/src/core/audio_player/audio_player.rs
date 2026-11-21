@@ -942,7 +942,7 @@ impl AudioPlayer {
                     let fmt = preload_fmt;
                     let stop_flag = is_stopped.clone();
                     preload_handle = std::thread::Builder::new()
-                        .name("rustmusic-preload".into())
+                        .name("grassmusic-preload".into())
                         .spawn(move || {
                             crate::core::audio_player::preload::run_preload(fmt, stop_flag);
                         })

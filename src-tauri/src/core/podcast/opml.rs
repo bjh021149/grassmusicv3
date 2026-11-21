@@ -31,7 +31,7 @@ pub fn parse(xml: &str) -> Vec<Outline> {
 
 /// Le fichier OPML des abonnements : (titre, flux, site).
 pub fn build(items: &[(String, String, Option<String>)]) -> String {
-    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head><title>RustMusic</title></head>\n  <body>\n");
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head><title>GrassMusic</title></head>\n  <body>\n");
     for (title, feed, link) in items {
         let link = link.as_deref().map(|l| format!(" htmlUrl=\"{}\"", escape(l))).unwrap_or_default();
         xml.push_str(&format!(

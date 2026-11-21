@@ -42,6 +42,7 @@ export type AppSettings = {
   shortcuts: string;                 // JSON des raccourcis modifiés ; vide = touches par défaut
   blurred_backgrounds: string;       // 'precomputed' | 'live' — fonds de pochette floutés
   visual_effects: string;            // 'auto' | 'full' | 'light' — flous et fondus allégés
+  netease_background_url: string;    // URL du fond du panneau profil (sync Netease) ; vide = pas de fond
   // 'true' | 'false' — interroger Deezer à l'ouverture d'une fiche artiste.
   // Par défaut actif : c'est le comportement historique, et le couper sans
   // le dire priverait les bibliothèques existantes de leurs portraits.
@@ -112,6 +113,7 @@ export const settingsDefaults: AppSettings = {
   hardware_acceleration: 'true',
   blurred_backgrounds: 'precomputed',
   visual_effects: 'auto',
+  netease_background_url: '',
   single_click_play: 'false',
   show_sleep_timer: 'true',
   show_whats_new_button: 'true',
@@ -141,7 +143,8 @@ export const settingsDefaults: AppSettings = {
   show_open_buttons: 'true',
   show_favorites: 'true',
   library_tabs_position: 'both',
-  library_tabs: '["tracks","artists","albums","genres","folders"]',
+  // 曲目/艺术家/专辑/风格合并成一个「音乐库」入口（见 config/libraryTabs.ts）。
+  library_tabs: '["library","folders"]',
   track_columns: '["artist","album","rating","duration"]',
   track_column_widths: '{}',
   sidebar_collapsed: 'false',

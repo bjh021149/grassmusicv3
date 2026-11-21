@@ -31,14 +31,15 @@
     <div class="space-y-4">
       <h3 class="text-[11px] font-bold uppercase tracking-[0.12em] text-(--rg-mu)">{$t("feedback.contact")}</h3>
 
-      <!-- Ouvert dans la messagerie du système (voir externalLinks). -->
-      <a href="mailto:contact@rustmusic.dev"
+      <!-- Ouvert dans la messagerie du système (voir externalLinks). Adresse à renseigner. -->
+      <!-- href mailto laissé vide : remplacer par votre adresse lorsqu'elle existera. -->
+      <a href="mailto:"
          class="group flex items-center gap-5 p-5 rounded-2xl border transition-colors bg-(--rg-carte) border-(--rg-bd) hover:border-(--rg-gbd) hover:bg-(--rg-hover)">
         <div class="w-12 h-12 rounded-xl shrink-0 flex items-center justify-center border bg-(--rg-gbg) border-(--rg-gbd) text-(--rg-g)">
           <Icon icon="lucide:mail" width="20" />
         </div>
         <div class="min-w-0 flex-1">
-          <p class="text-[15px] font-semibold transition-colors text-(--rg-tx) group-hover:text-(--rg-gtx)">contact@rustmusic.dev</p>
+          <p class="text-[15px] font-semibold transition-colors text-(--rg-tx) group-hover:text-(--rg-gtx)">—</p>
           <p class="text-xs mt-1 text-(--rg-mu)">{$t("feedback.email_desc")}</p>
         </div>
         <div class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center border transition-colors border-(--rg-bd) text-(--rg-mu) group-hover:border-(--rg-gbd) group-hover:text-(--rg-gtx)">

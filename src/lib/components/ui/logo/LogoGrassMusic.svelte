@@ -2,7 +2,7 @@
   let { width = 140 }: { width?: number } = $props();
 </script>
 
-<svg {width} viewBox="0 0 181 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg {width} viewBox="0 0 190 28" fill="none" xmlns="http://www.w3.org/2000/svg">
   <!-- Casque audio (ph:headphones-fill, Phosphor) -->
   <g transform="translate(1, 1)">
     <svg viewBox="0 0 256 256" width="26" height="26">
@@ -11,16 +11,16 @@
     </svg>
   </g>
 
-  <!-- "RustMusic" -->
+  <!-- "GrassMusic" -->
   <text x="30" y="21"
         font-family="Inter Variable, Inter, system-ui, sans-serif"
         font-size="22" font-weight="800" letter-spacing="-1.2">
-    <tspan class="fill-[#1a1c1a] dark:fill-neutral-100">Rust</tspan><tspan class="fill-accent-700 dark:fill-[url(#rmGrad)]">Music</tspan>
+    <tspan class="fill-[#1a1c1a] dark:fill-neutral-100">Grass</tspan><tspan class="fill-accent-700 dark:fill-[url(#rmGrad)]">Music</tspan>
   </text>
 
   <!-- Badge Beta -->
-  <rect x="142" y="4" width="38" height="16" rx="4" class="fill-[#1a1c1a] dark:fill-[url(#rmGrad)] dark:opacity-85"/>
-  <text x="161" y="15.5" text-anchor="middle"
+  <rect x="149" y="4" width="38" height="16" rx="4" class="fill-[#1a1c1a] dark:fill-[url(#rmGrad)] dark:opacity-85"/>
+  <text x="168" y="15.5" text-anchor="middle"
         font-family="Inter Variable, Inter, system-ui, sans-serif"
         font-size="9" font-weight="700" fill="white" letter-spacing="0.5">BETA</text>
 

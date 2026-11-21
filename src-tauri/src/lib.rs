@@ -48,7 +48,7 @@ fn init_logger() {
     log_dir.push("logs");
     fs::create_dir_all(&log_dir).ok();
 
-    let log_file = log_dir.join("rustmusic.log");
+    let log_file = log_dir.join("grassmusic.log");
     rotate_log(&log_file);
 
     // Ouvrir le fichier en mode append (on ne perd pas les anciens logs)
@@ -173,7 +173,7 @@ fn install_panic_hook() {
 /// rendering in those cases so the app stays usable.
 ///
 /// Resolution order :
-///   1. `RUSTMUSIC_RENDER` env var (gpu | software | auto) — escape hatch
+///   1. `GRASSMUSIC_RENDER` env var (gpu | software | auto) — escape hatch
 ///      usable even when the app can't boot far enough to show the UI.
 ///   2. Crash sentinel : a previous GPU boot that never painted the UI
 ///      switches us to software and persists `gpu_boot_failed` (see
@@ -196,7 +196,7 @@ async fn configure_render_pipeline(app_state: &AppState, db_mode: crate::core::r
 
     let env_mode = RenderMode::from_env();
     if let Some(m) = env_mode {
-        log::info!("🖥  RUSTMUSIC_RENDER override : {}", m.as_str());
+        log::info!("🖥  GRASSMUSIC_RENDER override : {}", m.as_str());
     }
     let mode = env_mode.unwrap_or(db_mode);
     let src = if env_mode.is_some() { "env" } else { "user" };
@@ -334,16 +334,16 @@ fn apply_linux_render_env(force_software: bool, reason: &str, dmabuf: &str, flat
 }
 
 /// Builds de développement, Linux : GNOME relie la fenêtre au `.desktop` du nom de
-/// l'exécutable (`rustmusic` en dev, sans entrée installée : icône générique).
+/// l'exécutable (`grassmusic` en dev, sans entrée installée : icône générique).
 #[cfg(all(target_os = "linux", debug_assertions))]
 fn register_dev_desktop_entry() {
     let Some(dossier) = dirs::data_dir().map(|d| d.join("applications")) else { return };
     let Some(exe) = std::env::current_exe().ok() else { return };
-    let nom = exe.file_name().and_then(|n| n.to_str()).unwrap_or("rustmusic").to_string();
+    let nom = exe.file_name().and_then(|n| n.to_str()).unwrap_or("grassmusic").to_string();
     // Vectorielle : nette à toutes les échelles (200 %, grille des applications).
     let icone = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon-source.svg");
     let contenu = format!(
-        "[Desktop Entry]\nType=Application\nName=RustMusic (dev)\nExec={}\nIcon={icone}\nStartupWMClass={nom}\nNoDisplay=true\n",
+        "[Desktop Entry]\nType=Application\nName=GrassMusic (dev)\nExec={}\nIcon={icone}\nStartupWMClass={nom}\nNoDisplay=true\n",
         exe.display()
     );
     let fichier = dossier.join(format!("{nom}.desktop"));
@@ -431,10 +431,10 @@ fn focus_existing_window(app: &tauri::AppHandle, args: Vec<String>, _cwd: String
 pub async fn run() {
 
     // ─── INITIALISATION DU LOGGER ────────────────────────────────
-    // Écrit les erreurs dans un fichier logs/rustmusic.log
+    // Écrit les erreurs dans un fichier logs/grassmusic.log
     // dans le même répertoire que la DB (AppData)
     init_logger();
-    // `RustMusic /play` : gardé jusqu'à ce que l'interface soit prête.
+    // `GrassMusic /play` : gardé jusqu'à ce que l'interface soit prête.
     crate::core::launch_args::remember_startup();
 
     let database_url: String = get_database_url("com.grassmusic.player", "grassmusic.db".into());
@@ -446,7 +446,7 @@ pub async fn run() {
     let app_state: AppState = match AppState::new(&database_url).await {
         Ok(state) => state,
         Err(error) => crate::helper::fatal::fatal(
-            "RustMusic — impossible de démarrer",
+            "GrassMusic — impossible de démarrer",
             &crate::helper::fatal::explain_migration(&error),
         ),
     };
@@ -547,7 +547,7 @@ pub async fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_process::init())
-        // Auto-updater : interroge rustmusic.dev/api/releases pour vérifier
+        // Auto-updater : interroge l'endpoint configuré pour vérifier
         // s'il y a une version plus récente que la version locale. Côté
         // frontend, la vérification est déclenchée au démarrage dans
         // +layout.svelte → bannière de mise à jour si dispo.
@@ -561,7 +561,7 @@ pub async fn run() {
             // avec un menu "Afficher" et "Quitter"
             // Clic gauche sur l'icône = afficher la fenêtre
 
-            let show_item = MenuItemBuilder::with_id("show", "Afficher RustMusic")
+            let show_item = MenuItemBuilder::with_id("show", "Afficher GrassMusic")
                 .build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quitter")
                 .build(app)?;
@@ -580,7 +580,7 @@ pub async fn run() {
             };
             let _tray = tray
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("RustMusic")
+                .tooltip("GrassMusic")
                 .menu(&tray_menu)
                 .on_menu_event(|app: &tauri::AppHandle, event: tauri::menu::MenuEvent| {
                     match event.id().as_ref() {
@@ -788,7 +788,7 @@ mod logger_tests {
 
     /// Dossier temporaire propre à ce test.
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-log-test-{name}"));
+        let dir = std::env::temp_dir().join(format!("grassmusic-log-test-{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -797,41 +797,41 @@ mod logger_tests {
     #[test]
     fn a_short_log_is_not_archived() {
         let dir = scratch("court");
-        let log = dir.join("rustmusic.log");
+        let log = dir.join("grassmusic.log");
         fs::write(&log, b"une ligne").unwrap();
 
         rotate_log(&log);
 
         assert!(log.exists(), "le journal courant doit rester en place");
-        assert!(!dir.join("rustmusic.log.1").exists());
+        assert!(!dir.join("grassmusic.log.1").exists());
     }
 
     #[test]
     fn an_oversized_log_is_archived() {
         let dir = scratch("gros");
-        let log = dir.join("rustmusic.log");
+        let log = dir.join("grassmusic.log");
         fs::write(&log, vec![b'x'; (LOG_MAX_BYTES + 1) as usize]).unwrap();
 
         rotate_log(&log);
 
         // L'ancien contenu est préservé sous un autre nom, pas supprimé : c'est
         // souvent là que se trouve la trace de la panne qu'on cherche.
-        assert!(dir.join("rustmusic.log.1").exists());
+        assert!(dir.join("grassmusic.log.1").exists());
         assert!(!log.exists(), "le nouveau journal sera recréé à l'ouverture");
     }
 
     #[test]
     fn only_one_archive_is_kept() {
         let dir = scratch("archive");
-        let log = dir.join("rustmusic.log");
-        fs::write(dir.join("rustmusic.log.1"), b"archive precedente").unwrap();
+        let log = dir.join("grassmusic.log");
+        fs::write(dir.join("grassmusic.log.1"), b"archive precedente").unwrap();
         fs::write(&log, vec![b'x'; (LOG_MAX_BYTES + 1) as usize]).unwrap();
 
         rotate_log(&log);
 
         // La précédente est remplacée, pas accumulée : le but est de borner
         // l'espace occupé, pas de constituer un historique.
-        let archive = fs::read(dir.join("rustmusic.log.1")).unwrap();
+        let archive = fs::read(dir.join("grassmusic.log.1")).unwrap();
         assert_ne!(archive, b"archive precedente");
         assert_eq!(archive.len() as u64, LOG_MAX_BYTES + 1);
     }
@@ -839,7 +839,7 @@ mod logger_tests {
     #[test]
     fn a_missing_log_does_nothing() {
         let dir = scratch("absent");
-        rotate_log(&dir.join("rustmusic.log"));
-        assert!(!dir.join("rustmusic.log.1").exists());
+        rotate_log(&dir.join("grassmusic.log"));
+        assert!(!dir.join("grassmusic.log.1").exists());
     }
 }

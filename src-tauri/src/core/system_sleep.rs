@@ -112,7 +112,7 @@ mod plateforme {
             match (bloquer, self.0) {
                 (true, None) => {
                     let kind = CFString::from_static_str("PreventUserIdleSystemSleep");
-                    let nom = CFString::from_static_str("RustMusic : lecture en cours");
+                    let nom = CFString::from_static_str("GrassMusic : lecture en cours");
                     let mut id = 0u32;
                     // 255 = kIOPMAssertionLevelOn, 0 = kIOReturnSuccess.
                     if unsafe { IOPMAssertionCreateWithName(&kind, 255, &nom, &mut id) } == 0 {
@@ -157,7 +157,7 @@ mod linux {
     /// Inhibiteur de veille logind (`block` ou `delay`), levé quand le descripteur se ferme.
     pub fn inhibit(mode: &str, pourquoi: &str) -> zbus::Result<OwnedFd> {
         let conn = Connection::system()?;
-        let fd: OwnedFd = logind(&conn)?.call("Inhibit", &("sleep", "RustMusic", pourquoi, mode))?;
+        let fd: OwnedFd = logind(&conn)?.call("Inhibit", &("sleep", "GrassMusic", pourquoi, mode))?;
         Ok(fd)
     }
 

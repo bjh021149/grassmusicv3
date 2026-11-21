@@ -137,7 +137,7 @@ fn build_response(location: &str, st: &str, usn: &str) -> String {
          CACHE-CONTROL: max-age=1800\r\n\
          EXT:\r\n\
          LOCATION: {location}\r\n\
-         SERVER: RustMusic/1.0 UPnP/1.0\r\n\
+         SERVER: GrassMusic/1.0 UPnP/1.0\r\n\
          ST: {st}\r\n\
          USN: {usn}\r\n\
          \r\n"

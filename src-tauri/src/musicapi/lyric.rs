@@ -9,10 +9,11 @@
 //!
 //! All timestamps are milliseconds (Dart `Duration.inMilliseconds` equivalent).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LyricWord {
     /// Start time of this word, in ms (absolute within the song).
     pub start_ms: u64,
@@ -20,7 +21,7 @@ pub struct LyricWord {
     pub word: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LyricLine {
     pub start_ms: u64,
     /// End time = next line's start; last line falls back to song duration.
@@ -29,6 +30,10 @@ pub struct LyricLine {
     /// Only populated when parsing YRC (word-by-word) lyrics.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub words: Vec<LyricWord>,
+    /// Translated text aligned onto this line (`tlyric`), already merged by time.
+    /// Frontend renders it as a dim sub-line; absent when the song has no translation.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub translation: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -127,6 +132,7 @@ pub fn parse_lrc(input: &str, duration_ms: u64) -> Vec<LyricLine> {
                 end_ms: 0,
                 text: text.clone(),
                 words: Vec::new(),
+                translation: None,
             });
         }
     }
@@ -177,9 +183,28 @@ fn parse_bracket_time(s: &str) -> Option<(u64, usize)> {
     let (sec, p) = digits(i, b)?;
     if p >= b.len() || b[p] != b'.' { return None; }
     i = p + 1;
-    let (ms, p) = digits(i, b)?;
+    let (frac, p) = digits(i, b)?;
     if p >= b.len() || b[p] != b']' { return None; }
-    Some((min.saturating_mul(60_000).saturating_add(sec.saturating_mul(1000)).saturating_add(ms), p + 1))
+    Some((min.saturating_mul(60_000)
+        .saturating_add(sec.saturating_mul(1000))
+        .saturating_add(frac_to_ms(frac, p - i)), p + 1))
+}
+
+/// LRC 的小数部分是「秒的小数位」，不是毫秒字面量：
+/// `.5` → 500ms、`.50` → 500ms、`.500` → 500ms。
+///
+/// 早期按 Dart `int.parse(group(3))` 直接当毫秒（`.50` → 50ms），会让整首歌词
+/// 提前最多 900ms，也和前端 `lrcParser.ts` 的换算不一致；翻译行要贴到
+/// 毫秒精确的 yrc 行上，误差必须消掉，所以这里按标准换算是唯一正确的做法。
+fn frac_to_ms(frac: u64, digits_len: usize) -> u64 {
+    match digits_len {
+        0 => 0,
+        1 => frac.saturating_mul(100),
+        2 => frac.saturating_mul(10),
+        3 => frac,
+        // `.1234` 这类超长小数：只取前三位（高三位才是毫秒量级）。
+        n => frac / 10u64.saturating_pow((n - 3) as u32),
+    }
 }
 
 fn last_tag_end(line: &str) -> Option<usize> {
@@ -350,9 +375,13 @@ pub fn parse_yrc(input: &str, duration_ms: u64) -> Vec<LyricLine> {
         while i < b.len() {
             if b[i] == b'(' {
                 if let Some((ws, wd, end)) = parse_word_timing(&body[i..]) {
-                    let word = pending.trim().to_string();
+                    // 空格保留为**词的前导空格**：转换后的格式是 `词(start,dur) 词(start,dur)`，
+                    // 英文 yrc 的每个词是独立 token，吞掉空格会显示成 `It'salwayslikethis`。
+                    // 首词去掉前导空格，避免行首多一个空格。
+                    let raw_word = if words.is_empty() { pending.trim_start() } else { pending.as_str() };
+                    let word = raw_word.trim_end();
                     if !word.is_empty() {
-                        words.push(LyricWord { start_ms: ws, duration_ms: wd, word });
+                        words.push(LyricWord { start_ms: ws, duration_ms: wd, word: word.to_string() });
                     }
                     pending.clear();
                     i += end;
@@ -360,9 +389,7 @@ pub fn parse_yrc(input: &str, duration_ms: u64) -> Vec<LyricLine> {
                 }
             }
             let ch = body[i..].chars().next().unwrap();
-            if !ch.is_whitespace() {
-                pending.push(ch);
-            }
+            pending.push(ch);
             i += ch.len_utf8();
         }
         // Any trailing run without a timing group uses the line's own time.
@@ -377,6 +404,7 @@ pub fn parse_yrc(input: &str, duration_ms: u64) -> Vec<LyricLine> {
             end_ms: 0,
             text: line_text,
             words,
+            translation: None,
         });
     }
 
@@ -395,6 +423,103 @@ fn parse_word_timing(s: &str) -> Option<(u64, u64, usize)> {
     let start = parts[0].parse::<u64>().ok()?;
     let dur = parts[1].parse::<u64>().ok()?;
     Some((start, dur, close + 1))
+}
+
+/// 贴翻译（`tlyric`）到主行上。
+///
+/// 实测关键事实（id=1352475）：`tlyric` 的时间戳与 **`lrc`** 严格一致，
+/// 而 **`yrc` 是另一套时间**（同一句歌词整体偏 0.2~0.9s，行数还更少）。
+/// 所以不能拿「时间就近」去贴 yrc —— 会大面积贴错行或全部丢掉。分两步：
+///
+/// 1. 译文 → `lrc` 行：同一份歌词的两条轨，唯一可靠的对齐键就是时间戳。
+/// 2. `lrc` 的译文 → `yrc` 行：先按**文本**匹配（同一句歌词文本相同，
+///    归一化掉空白与标点后比较），文本对不上才退回时间兜底（放宽到 1.5s）。
+///
+/// 显示用的是 yrc 行（逐字填充更准），译文却来自 lrc 的时间轴 —— 这一步
+/// 就是把两条轴接通的地方。
+pub fn attach_translations(lrc: &mut [LyricLine], yrc: &mut [LyricLine], translations: &[LyricLine]) {
+    /// lrc ↔ tlyric：同一份歌词，时间严格一致，只留很小的容差。
+    const SAME_TRACK_MS: u64 = 300;
+    /// yrc ↔ lrc 的兜底：两套时间轴最大实测偏差约 0.9s。
+    const CROSS_TRACK_MS: u64 = 1500;
+    if translations.is_empty() {
+        return;
+    }
+
+    // 1) 译文贴到 lrc 行。
+    let lrc_times: Vec<u64> = lrc.iter().map(|l| l.start_ms).collect();
+    for tr in translations {
+        let text = tr.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some(i) = nearest_index(&lrc_times, tr.start_ms, SAME_TRACK_MS) {
+            if lrc[i].translation.is_none() {
+                lrc[i].translation = Some(text.to_string());
+            }
+        }
+    }
+
+    if yrc.is_empty() {
+        return;
+    }
+
+    // 2) 把 lrc 上已贴好的译文搬到 yrc 行：先文本、后时间。
+    let mut by_text: HashMap<String, Vec<(u64, String)>> = HashMap::new();
+    let mut by_time: Vec<(u64, String)> = Vec::new();
+    for line in lrc.iter() {
+        if let Some(tr) = &line.translation {
+            by_text
+                .entry(norm_lyric_text(&line.text))
+                .or_default()
+                .push((line.start_ms, tr.clone()));
+            by_time.push((line.start_ms, tr.clone()));
+        }
+    }
+    if by_time.is_empty() {
+        return;
+    }
+
+    for line in yrc.iter_mut() {
+        let key = norm_lyric_text(&line.text);
+        let hit = by_text
+            .get(&key)
+            .and_then(|cands| nearest_with_dist(cands, line.start_ms).map(|(_, t)| t))
+            .or_else(|| {
+                nearest_with_dist(&by_time, line.start_ms)
+                    .filter(|(dist, _)| *dist <= CROSS_TRACK_MS)
+                    .map(|(_, t)| t)
+            });
+        line.translation = hit.map(|t| t.to_string());
+    }
+}
+
+/// 归一化文本，只留字母/数字（含 CJK），用于跨轨匹配。
+///
+/// `parse_yrc` 拼文本时丢掉空白（英文 yrc 的每个词是独立 token），
+/// 而 lrc 保留空格和标点 —— 不归一化的话英文行一句都对不上。
+fn norm_lyric_text(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+fn nearest_index(times: &[u64], at: u64, tolerance: u64) -> Option<usize> {
+    times
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.abs_diff(at), i))
+        .min_by_key(|(d, _)| *d)
+        .filter(|(d, _)| *d <= tolerance)
+        .map(|(_, i)| i)
+}
+
+fn nearest_with_dist(items: &[(u64, String)], at: u64) -> Option<(u64, &str)> {
+    items
+        .iter()
+        .map(|(t, s)| (t.abs_diff(at), s.as_str()))
+        .min_by_key(|(d, _)| *d)
 }
 
 /// Parse the raw `/lyric/new` JSON response into structured, frontend-ready data.
@@ -421,15 +546,21 @@ pub fn parse_lyric_response(v: &Value, duration_ms: u64) -> ParsedLyric {
         lines,
     };
 
+    let tlyric_lines = parse_lrc(&tlyric_raw, duration_ms);
+    let mut lrc_lines = parse_lrc(&lrc_raw, duration_ms);
+    let mut yrc_lines = parse_yrc(&yrc_raw, duration_ms);
+    // 译文先贴 lrc（同一条时间轴），再按文本搬到 yrc 行上。
+    attach_translations(&mut lrc_lines, &mut yrc_lines, &tlyric_lines);
+
     ParsedLyric {
         sgc: v.get("sgc").and_then(|x| x.as_bool()).unwrap_or(false),
         sfy: v.get("sfy").and_then(|x| x.as_bool()).unwrap_or(false),
         qfy: v.get("qfy").and_then(|x| x.as_bool()).unwrap_or(false),
-        lrc: mk(&lrc_raw, parse_lrc(&lrc_raw, duration_ms)),
-        tlyric: mk(&tlyric_raw, parse_lrc(&tlyric_raw, duration_ms)),
+        lrc: mk(&lrc_raw, lrc_lines),
+        tlyric: mk(&tlyric_raw, tlyric_lines),
         // klyric uses a different (WAP) timeline; expose raw + flag only.
         klyric: mk(&klyric_raw, Vec::new()),
-        yrc: mk(&yrc_raw, parse_yrc(&yrc_raw, duration_ms)),
+        yrc: mk(&yrc_raw, yrc_lines),
         romalrc: mk(&romalrc_raw, parse_lrc(&romalrc_raw, duration_ms)),
         meta,
     }
@@ -457,13 +588,19 @@ mod tests {
         let input = "[00:02.00]B\n[00:01.00]A\n[00:03.50][00:05.00]C";
         let lines = parse_lrc(input, 7_000);
         assert_eq!(lines.len(), 4);
-        // NOTE: the fractional part is parsed as literal milliseconds (Flutter
-        // `int.parse(group(3))`), NOT hundredths of a second. "[00:03.50]" = 3050ms.
+        // NOTE: the fractional part is decimal seconds (LRC standard), like the
+        // frontend `lrcParser.ts` — "[00:03.50]" = 3500ms.
         assert_eq!((lines[0].start_ms, lines[0].text.clone(), lines[0].end_ms), (1000, "A".into(), 2000));
-        assert_eq!((lines[1].start_ms, lines[1].text.clone(), lines[1].end_ms), (2000, "B".into(), 3050));
-        assert_eq!(lines[2].start_ms, 3050);
+        assert_eq!((lines[1].start_ms, lines[1].text.clone(), lines[1].end_ms), (2000, "B".into(), 3500));
+        assert_eq!(lines[2].start_ms, 3500);
         assert_eq!(lines[3].start_ms, 5000);
         assert_eq!(lines[3].end_ms, 7000); // last line closes at duration
+    }
+
+    #[test]
+    fn scales_fraction_by_digit_count() {
+        let lines = parse_lrc("[00:01.5]a\n[00:02.50]b\n[00:03.500]c\n[00:04.2500]d", 9_000);
+        assert_eq!(lines.iter().map(|l| l.start_ms).collect::<Vec<_>>(), vec![1500, 2500, 3500, 4250]);
     }
 
     #[test]
@@ -472,8 +609,40 @@ mod tests {
         let lines = parse_lrc(input, 60_000);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "中速");
-        // "[00:40.96]" → 40s + 96ms (literal ms, same as Flutter).
-        assert_eq!(lines[0].start_ms, 40_096);
+        // "[00:40.96]" → 40s + 960ms (.96 = 96 hundredths).
+        assert_eq!(lines[0].start_ms, 40_960);
+    }
+
+    #[test]
+    fn attaches_translation_to_lrc_then_yrc_by_text() {
+        // 真实形态（id=1352475）：tlyric 与 lrc 同时间，yrc 整体偏 900ms 且行数更少。
+        let lrc_raw = "[00:33.19]It's always like this,people I know\n[00:36.42]Read many books and save every dream";
+        let tr_raw = "[00:33.19]总是如此 我认识的人们\n[00:36.42]饱读诗书 珍藏每个梦境";
+        let yrc_raw = "[32290,4000](32290,300,0)It's (32590,300,0)always (32890,300,0)like (33190,200,0)this, (33390,200,0)people (33590,300,0)I (33890,300,0)know\n[36640,4000](36640,300,0)Read (36940,300,0)many (37240,300,0)books (37540,300,0)and (37840,300,0)save (38140,300,0)every (38440,300,0)dream";
+        let mut lrc = parse_lrc(lrc_raw, 60_000);
+        let mut yrc = parse_yrc(yrc_raw, 60_000);
+        let tr = parse_lrc(tr_raw, 60_000);
+
+        attach_translations(&mut lrc, &mut yrc, &tr);
+
+        assert_eq!(lrc[0].translation.as_deref(), Some("总是如此 我认识的人们"));
+        assert_eq!(lrc[1].translation.as_deref(), Some("饱读诗书 珍藏每个梦境"));
+        // 文本能对上（空白差异被归一化掉），即使 yrc 时间偏了 900ms 也贴对。
+        assert_eq!(yrc[0].translation.as_deref(), Some("总是如此 我认识的人们"));
+        assert_eq!(yrc[1].translation.as_deref(), Some("饱读诗书 珍藏每个梦境"));
+        // 逐字数据不受影响，且英文词间空格保留（此前会被吞掉）。
+        assert_eq!(yrc[0].text, "It's always like this, people I know");
+        assert_eq!(yrc[0].words[0].word, "It's");
+        assert_eq!(yrc[0].words[1].word, " always");
+    }
+
+    #[test]
+    fn skips_translation_that_is_too_far() {
+        let mut lrc = parse_lrc("[00:01.00]a\n[00:05.00]b", 6_000);
+        let mut yrc: Vec<LyricLine> = Vec::new();
+        let tr = parse_lrc("[00:03.00]远", 6_000);
+        attach_translations(&mut lrc, &mut yrc, &tr);
+        assert!(lrc.iter().all(|l| l.translation.is_none()));
     }
 
     #[test]

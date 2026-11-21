@@ -17,6 +17,10 @@ import HomeGenres from "#lib/components/home/HomeGenres.svelte";
 import HomeRecentlyAdded from "#lib/components/home/HomeRecentlyAdded.svelte";
 import HomeRecents from "#lib/components/home/HomeRecents.svelte";
 import HomePlaylists from "#lib/components/home/HomePlaylists.svelte";
+// 网易可用时首页的主体：日推 + 推荐歌单封面墙（两个接口都要登录）。
+import HomeDailySongs from "#lib/components/home/HomeDailySongs.svelte";
+import HomeRecommendWall from "#lib/components/home/HomeRecommendWall.svelte";
+import { neteaseUid } from "#lib/stores/netease/liked.store";
 import { settingsStore } from "#lib/stores/settings/settings.store";
 import type { LibraryStats } from "#lib/types/ui/library/stats/LibraryStats";
 import type { GenreView } from "#lib/types/ui/library/genre/GenreView";
@@ -34,6 +38,9 @@ const accueilVide = $derived(!$libraryStore.isLoading
 
 // Bibliothèque d'un serveur : elle se synchronise, elle ne s'importe pas.
 const distante = $derived($libraryStore.librarySelected?.server_id ? $libraryStore.librarySelected : null);
+
+// 网易已登录 ⇒ 首页主体就是「每日推荐 + 推荐歌单墙」（本地库仍保留在下方）。
+const neteasePret = $derived($neteaseUid != null);
 
 let stats = $state<LibraryStats | null>(null);
 let genres = $state<GenreView[]>([]);
@@ -79,11 +86,17 @@ function addMusic() {
                   sousTitre={accueilVide ? (distante ? $t('servers.home_subtitle') : $t('home_welcome.subtitle')) : null} bouton={!accueilVide} />
     </div>
 
+    <!-- 网易可用 ⇒ 首页第一屏：每日推荐歌曲 + 推荐歌单封面墙。 -->
+    {#if neteasePret}
+      <HomeDailySongs />
+      <HomeRecommendWall />
+    {/if}
+
     {#if accueilVide && distante}
       <HomeRemoteWelcome library={distante} />
-    {:else if accueilVide}
+    {:else if accueilVide && !neteasePret}
       <HomeWelcome />
-    {:else}
+    {:else if !accueilVide}
       <HomeResume onajouter={addMusic} {libraryId} ancreRecents={montrerRecents} />
     {/if}
 

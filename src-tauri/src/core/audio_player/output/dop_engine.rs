@@ -132,7 +132,7 @@ pub fn end_current_track_on_engine(drain_now: bool) {
 
     if let Some(gen_at_end) = gen {
         std::thread::Builder::new()
-            .name("rustmusic-dop-watchdog".into())
+            .name("grassmusic-dop-watchdog".into())
             .spawn(move || {
                 std::thread::sleep(Duration::from_secs(5));
                 let mut guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
@@ -225,7 +225,7 @@ impl DopEngine {
 
         let render_ctl = ctl.clone();
         let render_handle = std::thread::Builder::new()
-            .name("rustmusic-dop-render".into())
+            .name("grassmusic-dop-render".into())
             .spawn(move || match cible {
                 #[cfg(target_os = "windows")]
                 CibleDop::Wasapi { device_name } => {
@@ -338,7 +338,7 @@ impl DopEngine {
         let music_frames = self.ctl.music_frames_played.clone();
         let seek_flush = self.ctl.seek_flush.clone();
         let handle = std::thread::Builder::new()
-            .name("rustmusic-dop-decode".into())
+            .name("grassmusic-dop-decode".into())
             .spawn(move || {
                 dop_decode_loop(
                     decoder,

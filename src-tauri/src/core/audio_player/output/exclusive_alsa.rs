@@ -200,7 +200,7 @@ impl AlsaExclusiveOutput {
         let bits_exacts = if matches!(negotiation.format, Format::S16LE) { 16 } else { 24 };
 
         let handle = std::thread::Builder::new()
-            .name("rustmusic-alsa-render".into())
+            .name("grassmusic-alsa-render".into())
             .spawn(move || {
                 if let Err(e) = render_loop(
                     &hw_id,

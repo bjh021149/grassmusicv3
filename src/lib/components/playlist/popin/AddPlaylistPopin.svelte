@@ -38,7 +38,7 @@
     }
     const s = actifs.find((x) => x.id === $currentSource);
     if (!s || !avecPlaylists(s)) return [];
-    return [surServeur(s), { key: `r${s.id}`, label: "RustMusic", icon: "material-symbols:hard-drive-outline", serverId: null, sourceId: s.id }];
+    return [surServeur(s), { key: `r${s.id}`, label: "GrassMusic", icon: "material-symbols:hard-drive-outline", serverId: null, sourceId: s.id }];
   });
   let choix = $state<string | null>(null);
   const lieu = $derived(lieux.find((l) => l.key === choix) ?? lieux[0] ?? null);
@@ -109,7 +109,7 @@
   </FormField>
 
   {#if lieux.length}
-    <!-- Où la créer : sur le serveur (synchronisée), dans RustMusic, ou dans quelle source. -->
+    <!-- Où la créer : sur le serveur (synchronisée), dans GrassMusic, ou dans quelle source. -->
     <FormField label={$t("servers.playlist_where")} for="pl_where">
       <div id="pl_where" class="flex flex-wrap gap-2">
         {#each lieux as l (l.key)}

@@ -6,9 +6,10 @@
 //!   - This flow enriches a Netease song, downloads its assets, uploads them to
 //!     AList, then writes BOTH indices with the SAME template / media_id.
 //!
-//! media_id rule (confirmed 2026-11-19):
-//!   media_id = sha256(name) -> 64 lowercase hex
-//!   (pure name, so a same-named song / album / artist share one id; accepted)
+//! media_id rule (与本地 catalog 完全一致，见 `core::media_id`):
+//!   song   = sha256(name \x1f album \x1f singer)
+//!   album  = sha256(album \x1f singer)
+//!   singer = sha256(singer)
 //!
 //! Cloud layout:
 //!   $root/$singer/$album/<song>.mp3 | <song>.lrc | <song>.yrc | <album>.jpg
@@ -24,16 +25,10 @@ use super::{alist, metadata, netease};
 use super::config::MusicApiConfig;
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use image::{ImageFormat, load_from_memory};
 
-/// Deterministic media id: sha256(pure name), 64 lowercase hex.
-pub fn media_id_from_name(name: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(name.trim().as_bytes());
-    format!("{:x}", h.finalize())
-}
+use crate::core::media_id;
 
 /// A single asset's upload outcome.
 #[derive(Debug, Clone, Serialize)]
@@ -174,10 +169,10 @@ impl FlowClients {
             .unwrap_or("未知专辑").to_string();
         let cover_url = album_obj.get("picUrl").and_then(|p| p.as_str()).unwrap_or("").to_string();
 
-        // 2. Deterministic media ids (sha256 of pure name).
-        let sid = media_id_from_name(&song_name);
-        let aid = media_id_from_name(&album_name);
-        let gid = media_id_from_name(&singer_name);
+        // 2. Deterministic media ids — 与本地 catalog 同一套规则。
+        let sid = media_id::song_id(&song_name, &album_name, &singer_name);
+        let aid = media_id::album_id(&album_name, &singer_name);
+        let gid = media_id::singer_id(&singer_name);
 
         let mut result = FlowResult {
             netease_id: netease_id.to_string(),
@@ -248,7 +243,7 @@ impl FlowClients {
                 }
                 Ok(_) => result.assets.push(AssetResult {
                     kind: "song".into(), path: String::new(), bytes: 0, ok: false,
-                    error: Some("无可用播放直链（可能需要会员 / 版权限制）".into()),
+                    error: Some("所有音质档位均无可用播放直链".into()),
                 }),
                 Err(e) => result.assets.push(AssetResult {
                     kind: "song".into(), path: String::new(), bytes: 0, ok: false,
@@ -420,25 +415,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn media_id_is_sha256_of_pure_name() {
-        let id = media_id_from_name("稻香");
-        assert_eq!(id.len(), 64);
-        assert!(id.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
-        // Deterministic: same name -> same id.
-        assert_eq!(id, media_id_from_name("稻香"));
-        // sha256("稻香") UTF-8 — verified with Python hashlib.
-        assert_eq!(id, "27a4aca7d6087a450cab80b4063e18b4e94ada983e9b0f9fbeec4647b87c8ad0");
-    }
-
-    #[test]
-    fn different_names_give_different_ids() {
-        assert_ne!(media_id_from_name("稻香"), media_id_from_name("青花瓷"));
-        assert_ne!(media_id_from_name("周杰伦"), media_id_from_name("稻香"));
-    }
-
-    #[test]
-    fn trim_applied_before_hash() {
-        assert_eq!(media_id_from_name("  稻香  "), media_id_from_name("稻香"));
+    fn media_ids_follow_the_catalog_rules() {
+        // 云端与本地的 id 必须同源，否则两边各写各的、永远对不上。
+        assert_eq!(
+            media_id::song_id("稻香", "魔杰座", "周杰伦"),
+            media_id::MediaKind::Song.media_id("稻香", "魔杰座", "周杰伦")
+        );
+        assert_eq!(media_id::song_id("稻香", "魔杰座", "周杰伦").len(), 64);
+        // 同名不同类型的 id 不能相撞。
+        assert_ne!(
+            media_id::song_id("稻香", "", ""),
+            media_id::singer_id("稻香")
+        );
     }
 
     #[test]

@@ -89,7 +89,7 @@ mod tests {
     use super::*;
 
     fn test_dir(nom: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rustmusic-{nom}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("grassmusic-{nom}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("A/B")).unwrap();
         fs::write(d.join("A/un.flac"), b"").unwrap();

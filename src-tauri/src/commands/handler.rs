@@ -3,6 +3,7 @@
 
 use super::app::{platform_command, profil_command, settings_command, system_command};
 use super::audio::{audio_command, device_command, wasapi_command};
+use super::catalog::catalog_command;
 use super::library::{artist_split_command, audit_command, composer_command, library_command, pin_command, search_command, sidebar_command};
 use super::network::{amp_remote_command, dlna_command, network_player_command, server_command};
 use super::online::{podcast_command, radio_command, scrobble_command};
@@ -250,6 +251,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         recent_command::get_recent_files,
         recent_command::save_playback_position,
         recent_command::insert_recent_file,
+        recent_command::hydrate_recent_covers,
         recent_command::remove_recent_file,
         recent_command::clear_recent_files,
         volume_command::mute,
@@ -311,8 +313,13 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         // ─── music backends (netease / alist / metadata) ───
         crate::musicapi::commands::music_status,
         crate::musicapi::commands::music_new_media_id,
+        crate::musicapi::commands::musicapi_get_config,
+        crate::musicapi::commands::musicapi_update_config,
         crate::musicapi::commands::netease_search,
         crate::musicapi::commands::netease_daily_songs,
+        crate::musicapi::commands::netease_recommend_resource,
+        crate::musicapi::commands::netease_personalized_playlist,
+        crate::musicapi::commands::netease_recommend_dislike,
         crate::musicapi::commands::netease_song_detail,
         crate::musicapi::commands::netease_song_url,
         crate::musicapi::commands::netease_lyric,
@@ -320,8 +327,18 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::musicapi::commands::netease_playlist_detail,
         crate::musicapi::commands::netease_user_playlists,
         crate::musicapi::commands::netease_current_uid,
+        crate::musicapi::commands::netease_login_profile,
         crate::musicapi::commands::netease_liked_ids,
         crate::musicapi::commands::netease_set_like,
+        crate::musicapi::commands::netease_sync_liked_tracks,
+        crate::musicapi::commands::netease_like_track_local,
+        crate::musicapi::commands::netease_sync_playlists,
+        crate::musicapi::commands::playlist_sources_list,
+        crate::musicapi::commands::playlist_source_by_remote,
+        crate::musicapi::commands::playlist_sources_sync_local,
+        crate::musicapi::commands::playlist_source_pin,
+        crate::musicapi::commands::playlist_source_set_cover,
+        crate::musicapi::commands::netease_playlist_tracks,
         crate::musicapi::commands::alist_login,
         crate::musicapi::commands::alist_list_directory,
         crate::musicapi::commands::alist_get_file_url,
@@ -336,6 +353,28 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::musicapi::commands::netease_song_to_meta,
         crate::musicapi::commands::flow_sync_song,
         crate::musicapi::commands::flow_sync_songs,
-        crate::musicapi::commands::flow_media_id,
+        // ─── media catalog (metadata / version / userdata) ───
+        catalog_command::catalog_media_id,
+        catalog_command::catalog_metadata_get,
+        catalog_command::catalog_metadata_search,
+        catalog_command::catalog_metadata_list,
+        catalog_command::catalog_metadata_upsert,
+        catalog_command::catalog_metadata_set_cover,
+        catalog_command::catalog_metadata_delete,
+        catalog_command::catalog_playlist_upsert,
+        catalog_command::catalog_playlist_set_tracks,
+        catalog_command::catalog_version_add,
+        catalog_command::catalog_versions,
+        catalog_command::catalog_version_set_primary,
+        catalog_command::catalog_version_remove,
+        catalog_command::catalog_ensure_path,
+        catalog_command::catalog_song_view,
+        catalog_command::catalog_userdata_get,
+        catalog_command::catalog_userdata_record_view,
+        catalog_command::catalog_userdata_record_play,
+        catalog_command::catalog_userdata_save_progress,
+        catalog_command::catalog_userdata_stats,
+        catalog_command::catalog_userdata_list,
+        catalog_command::catalog_userdata_clear,
     ]
 }

@@ -67,7 +67,7 @@ fn hand_over(format: NegotiatedFormat, sortie: Option<String>, flux: FluxPiste) 
     let arret = Arc::new(AtomicBool::new(false));
     let (p, a, s) = (prochaine.clone(), arret.clone(), sortie.clone());
     let fil = std::thread::Builder::new()
-        .name("rustmusic-wasapi-render".into())
+        .name("grassmusic-wasapi-render".into())
         .spawn(move || {
             if let Err(e) = run_exclusive_engine(format, s, p, a) {
                 log::error!("❌ WASAPI exclusive : {e}");

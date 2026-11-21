@@ -8,7 +8,7 @@ import { t, currentLocale } from "#lib/i18n";
 import { ilYA, listenDuration } from "#lib/helper/tools/dateTools";
 import { libraryHeader } from "#lib/stores/library/libraryHeader";
 import { readableSize } from "#lib/helper/tools/sizeTools";
-import { ONGLETS_BIBLIOTHEQUE, ongletCourant } from "#lib/config/libraryTabs";
+import { SECTIONS_BIBLIOTHEQUE, ongletCourant } from "#lib/config/libraryTabs";
 import { libraryStore } from "#lib/stores/library/library.store";
 import { pistesAvecImport } from "#lib/stores/library/importProgress.store";
 import Menu from "#lib/components/ui/menu/Menu.svelte";
@@ -19,7 +19,7 @@ import type { LibraryDir } from "#lib/types/db/library/LibraryDir";
 
 let { library }: { library: Library } = $props();
 
-const section = $derived(ONGLETS_BIBLIOTHEQUE.find((o) => o.key === ongletCourant(page.url.pathname)) ?? null);
+const section = $derived(SECTIONS_BIBLIOTHEQUE.find((o) => o.key === ongletCourant(page.url.pathname)) ?? null);
 
 // Dossiers : poids total, dernier scan, état (pour le menu « Gérer »).
 let dirs = $state<LibraryDir[]>([]);

@@ -159,7 +159,7 @@ mod tests {
     ];
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-mp3-{tag}"));
+        let dir = std::env::temp_dir().join(format!("grassmusic-mp3-{tag}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

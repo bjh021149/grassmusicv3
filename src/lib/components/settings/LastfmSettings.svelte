@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Last.fm : le profil autorise RustMusic dans le navigateur ; ses écoutes y partent ensuite.
-  // Clé d'API de RustMusic si cette version en a une, sinon (ou au choix) celle de l'utilisateur.
+  // Last.fm : le profil autorise GrassMusic dans le navigateur ; ses écoutes y partent ensuite.
+  // Clé d'API de GrassMusic si cette version en a une, sinon (ou au choix) celle de l'utilisateur.
   import Icon from "@iconify/svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";

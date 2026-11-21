@@ -124,7 +124,7 @@ pub fn relocations(lost: &[(i64, String)], found: &[Found]) -> Vec<(i64, String)
         .collect()
 }
 
-/// Les serveurs DLNA du réseau ; `own` : l'UDN du serveur de RustMusic, écarté.
+/// Les serveurs DLNA du réseau ; `own` : l'UDN du serveur de GrassMusic, écarté.
 pub async fn discover(wait: Duration, own: Option<&str>) -> Vec<Found> {
     let locations = discovery::search(wait, &[MEDIA_SERVER]).await;
     let mut found = Vec::new();

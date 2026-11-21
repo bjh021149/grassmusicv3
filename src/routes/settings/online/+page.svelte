@@ -68,7 +68,7 @@
 
   async function exportOpml() {
     const profilId = $profilSelector.profilSelected?.id;
-    const path = await save({ title: $t("podcasts.opml_export"), defaultPath: "rustmusic-podcasts.opml", filters: opmlFilter });
+    const path = await save({ title: $t("podcasts.opml_export"), defaultPath: "grassmusic-podcasts.opml", filters: opmlFilter });
     if (!profilId || !path) return;
     opml = "export";
     try {

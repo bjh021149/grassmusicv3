@@ -29,7 +29,7 @@ static LAST_CALL: Mutex<Option<Instant>> = Mutex::const_new(None);
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent(format!("RustMusic/{} ( https://rustmusic.dev )", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("GrassMusic/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("Client HTTP : {e}"))
 }

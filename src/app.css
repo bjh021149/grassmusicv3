@@ -313,31 +313,6 @@ html, body {
   50% { height: 16px; }
 }
 
-/* ─────────────────────────────────────────────
-   Lyrics — karaoké style Apple Music
-   ───────────────────────────────────────────── */
-.lyric-line {
-  color: rgba(255, 255, 255, 0.55);
-  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.4);
-  transform: scale(0.97);
-  will-change: color, transform, opacity;
-}
-.lyric-active {
-  color: rgb(255, 255, 255) !important;
-  text-shadow:
-    0 0 20px rgba(255, 255, 255, 0.5),
-    0 4px 30px rgba(0, 0, 0, 0.6) !important;
-  transform: scale(1) !important;
-}
-.lyric-past {
-  color: rgba(255, 255, 255, 0.22) !important;
-  filter: blur(0.6px);
-  transform: scale(0.93) !important;
-}
-.lyric-future {
-  color: rgba(255, 255, 255, 0.55) !important;
-  transform: scale(0.97) !important;
-}
 
 /* ═══════════════════════════════════════════════════════════════════════
    CASES À COCHER  —  class="checkbox-app"
@@ -454,16 +429,6 @@ html, body {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Le texte des paroles est volontairement estompé pour l'effet « karaoké » ;
-   en contraste élevé, les lignes non actives redeviennent lisibles. */
-:root[data-contrast="high"] .lyric-line,
-:root[data-contrast="high"] .lyric-future {
-  color: rgba(255, 255, 255, 0.82) !important;
-}
-:root[data-contrast="high"] .lyric-past {
-  color: rgba(255, 255, 255, 0.55) !important;
-  filter: none;
-}
 
 /* Effets allégés (rendu logiciel, VM, vieux PC) : sans vrai GPU, chaque flou
    d'arrière-plan est recalculé à chaque image du défilement, et chaque pochette
@@ -475,9 +440,7 @@ html, body {
 :root[data-effets="legers"] img {
   transition: none !important;
 }
-:root[data-effets="legers"] .lyric-past {
-  filter: none;
-}
+
 
 /* Focus clavier franchement visible : utile à tout le monde, indispensable
    pour qui navigue sans souris.
@@ -563,7 +526,7 @@ html, body {
 
 .row-album-track {
   content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
+  contain-intrinsic-size: auto var(--row-h, 64px);
 }
 
 /* Mêmes raisons pour les vignettes des grilles : six cents albums et neuf cents

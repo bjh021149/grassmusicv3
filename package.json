@@ -7,19 +7,19 @@
     "#lib": "./src/lib",
     "#lib/*": "./src/lib/*"
   },
-  "homepage": "https://rustmusic.dev",
+  "homepage": "",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/larevuegeek/rustmusic-desktop.git"
+    "url": ""
   },
   "bugs": {
-    "url": "https://github.com/larevuegeek/rustmusic-desktop/issues",
-    "email": "contact@rustmusic.dev"
+    "url": "",
+    "email": ""
   },
   "author": {
-    "name": "LaRevueGeeK",
-    "email": "contact@rustmusic.dev",
-    "url": "https://rustmusic.dev"
+    "name": "",
+    "email": "",
+    "url": ""
   },
   "keywords": [
     "music-player",

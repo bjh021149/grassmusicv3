@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn prune_drops_the_oldest_first() {
-        let dir = std::env::temp_dir().join("rustmusic-stream-prune");
+        let dir = std::env::temp_dir().join("grassmusic-stream-prune");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("1")).unwrap();
         let now = std::time::SystemTime::now();

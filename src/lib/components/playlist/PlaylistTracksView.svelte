@@ -80,6 +80,20 @@
   const columns = $derived(resolveColumns(shownKeys($settingsStore.track_columns)));
   const widths = $derived(readWidths($settingsStore.track_column_widths));
   const grid = $derived($viewMode !== "list");
+
+  // Une seule colonne, volontairement aérée pour réduire la densité d'information :
+  // moins de titres à l'écran, lignes plus hautes, pochette plus grande.
+  // Ajustement doux selon la longueur (t = 1 → très aéré, t = 0 → aéré) ; même une
+  // liste de 2800 titres reste bien plus respirante que l'ancien quadrillage 64/2/46.
+  const densite = $derived.by(() => {
+    const t = Math.max(0, Math.min(1, (40 - sorted.length) / 35));
+    return {
+      rowH: Math.round(76 + t * 20),   // hauteur de ligne : 76 → 96 px
+      rowGap: Math.round(10 + t * 8),  // espacement vertical : 10 → 18 px
+      cover: Math.round(54 + t * 10),  // jaquette : 54 → 64 px
+    };
+  });
+
   $effect(() => {
     if (grid) selectionStore.setOrder(sorted.map((x) => ({ id: x.id, track: x })));
   });
@@ -163,10 +177,10 @@
         <p class="mt-1.5 max-w-sm text-sm leading-relaxed text-(--rg-mu)">{emptyDesc}</p>
       </div>
     {:else if grid}
-      <!-- Deux colonnes lues de haut en bas, une seule quand la place manque. -->
-      <div class="grid grid-cols-2 grid-flow-col gap-x-7 gap-y-0.5 grid-rows-[repeat(var(--rows),auto)]
-                  @max-[900px]:grid-cols-1 @max-[900px]:grid-flow-row @max-[900px]:grid-rows-none"
-           style="--rows: {Math.ceil(sorted.length / 2)}">
+      <!-- Une seule colonne aérée : moins de titres à l'écran, hauteur et espacement
+           adaptatifs à la longueur de la liste pour réduire la densité d'information. -->
+      <div class="flex flex-col"
+           style="--row-h: {densite.rowH}px; --cover: {densite.cover}px; gap: {densite.rowGap}px;">
         {#each sorted as track, i (track.id)}
           <AlbumTrackRow {libraryId} {track} tracks={sorted} jaquette position={i + 1} numero={i + 1}
                          sousTitre={[track.artist, track.album].filter(Boolean).join(" · ")} {onremove} {removeLabel} />

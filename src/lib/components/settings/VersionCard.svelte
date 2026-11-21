@@ -17,7 +17,7 @@
 
 <div class="mt-auto flex items-center gap-2.5 p-3 rounded-xl bg-(--rg-ver) border border-(--rg-verbd)">
   <div class="flex-1 min-w-0 leading-[1.25]">
-    <p class="text-[13px] font-semibold text-(--rg-tx) truncate">RustMusic {__APP_VERSION__} {$t("settings.beta")}</p>
+    <p class="text-[13px] font-semibold text-(--rg-tx) truncate">GrassMusic {__APP_VERSION__} {$t("settings.beta")}</p>
     <p class="text-xs truncate {installer ? 'text-(--rg-gtx)' : 'text-(--rg-mu)'}" title={statut}>{statut}</p>
   </div>
   {#if !$platformFeatures.flatpak}

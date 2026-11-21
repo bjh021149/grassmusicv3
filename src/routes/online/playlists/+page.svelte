@@ -1,5 +1,6 @@
 <script lang="ts">
-  // 网易云「我的歌单」海报墙。歌单详情在 ./[id]，点播时整份歌单进队列。
+  // 网易云「我的歌单」海报墙。歌单元数据先入库到统一目录 playlist_sources，
+  // 之后整页从本地目录渲染；曲目在打开歌单详情时才 lazy 加载并入库。
   import Icon from "@iconify/svelte";
   import { onMount } from "svelte";
   import { t } from "#lib/i18n";
@@ -7,15 +8,31 @@
   import { toasts } from "#lib/stores/ui/toast.store";
   import PlaylistCard from "#lib/components/playlist/PlaylistCard.svelte";
 
-  type CloudPlaylist = {
+  // 统一歌单目录行（后端 PlaylistSource 的字段子集）。
+  type PlaylistSource = {
     id: number;
+    kind: string;
+    remote_id: string | null;
     name: string;
-    coverImgUrl?: string;
-    trackCount?: number;
-    playCount?: number;
-    description?: string;
-    creator?: { nickname?: string };
+    description?: string | null;
+    cover_url?: string | null;
+    cover_override?: string | null;
+    track_count: number;
+    pinned: number;
+    extra?: string | null;
   };
+
+  // 「我喜欢的音乐」= likelist（specialType=5），它对应本地 Liked tracks。
+  // specialType 存在 extra（完整歌单 JSON）里。
+  const isLikedList = (s: PlaylistSource): boolean => {
+    try {
+      return JSON.parse(s.extra ?? "{}")?.specialType === 5;
+    } catch {
+      return false;
+    }
+  };
+
+  const coverOf = (s: PlaylistSource) => s.cover_override || s.cover_url || null;
 
   const DEFAULT_UID = "10934775";
   const COULEURS = ["#16a34a", "#0ea5e9", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
@@ -23,7 +40,7 @@
   let uid = $state(DEFAULT_UID);
   let loading = $state(false);
   let loaded = $state(false);
-  let playlists = $state<CloudPlaylist[]>([]);
+  let sources = $state<PlaylistSource[]>([]);
 
   onMount(() => {
     try {
@@ -39,8 +56,9 @@
     }
     loading = true;
     try {
-      const r: any = await musicApi.userPlaylists(uid.trim());
-      playlists = Array.isArray(r?.playlist) ? r.playlist : [];
+      // 先同步元数据入库，返回统一目录；页面从此只读本地目录。
+      const r: any = await musicApi.syncNeteasePlaylists(uid.trim());
+      sources = Array.isArray(r?.sources) ? r.sources.filter((s: PlaylistSource) => s.kind === "netease") : [];
       loaded = true;
       try { localStorage.setItem("netease:uid", uid.trim()); } catch { /* ignore */ }
     } catch (e) {
@@ -50,7 +68,19 @@
     }
   }
 
+  // 置顶/取消置顶：写库后本地同步状态，避免整页重载。
+  async function togglePin(s: PlaylistSource) {
+    const next = s.pinned ? 0 : 1;
+    try {
+      await musicApi.playlistSourcePin(s.id, !!next);
+      sources = sources.map((x) => (x.id === s.id ? { ...x, pinned: next } : x));
+    } catch (e) {
+      toasts.push({ type: "error", title: $t("nplaylist.title"), message: String(e) });
+    }
+  }
+
   const countLabel = (n = 0) => $t("nplaylist.tracks").replace("{n}", String(n));
+  const hrefOf = (s: PlaylistSource) => (isLikedList(s) ? "/playlist/liked" : `/online/playlists/${s.remote_id}`);
 </script>
 
 <div class="biblio-maquette flex flex-col h-full">
@@ -83,21 +113,23 @@
   <div class="flex-1 min-h-0 overflow-y-auto scrollbar-app px-4 md:pl-8 md:pr-14 py-5 pb-16">
     {#if loading}
       <div class="flex items-center justify-center py-20 text-(--rg-mu)"><Icon icon="material-symbols:progress-activity" width="28" class="animate-spin" /></div>
-    {:else if !playlists.length}
+    {:else if !sources.length}
       <div class="flex flex-col items-center justify-center text-center py-20 text-(--rg-mu)">
         <Icon icon="material-symbols:library-music-rounded" width="44" />
         <p class="mt-3 text-sm">{loaded ? $t("nplaylist.empty") : $t("nplaylist.loading")}</p>
       </div>
     {:else}
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-5">
-        {#each playlists as p, i (p.id)}
+        {#each sources as s, i (s.id)}
           <PlaylistCard
-            href={`/online/playlists/${p.id}`}
-            nom={p.name}
-            sousTitre={`${countLabel(p.trackCount ?? 0)}${p.creator?.nickname ? ` · ${p.creator.nickname}` : ""}`}
-            couleur={COULEURS[i % COULEURS.length]}
-            icone="material-symbols:album-rounded"
-            couvertures={p.coverImgUrl ? [p.coverImgUrl] : []}
+            href={hrefOf(s)}
+            nom={s.name}
+            sousTitre={`${isLikedList(s) ? `${$t("nplaylist.liked_badge")} · ` : ""}${countLabel(s.track_count ?? 0)}`}
+            couleur={isLikedList(s) ? "#f43f5e" : COULEURS[i % COULEURS.length]}
+            icone={isLikedList(s) ? "material-symbols:favorite-rounded" : "material-symbols:album-rounded"}
+            couvertures={coverOf(s) ? [coverOf(s) as string] : []}
+            epinglee={!!s.pinned}
+            onepingler={() => void togglePin(s)}
           />
         {/each}
       </div>

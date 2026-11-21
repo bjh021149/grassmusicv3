@@ -24,7 +24,7 @@ function lister(dossier, fichiers = []) {
 export function icones({ racine = "src" } = {}) {
   const require = createRequire(import.meta.url);
   return {
-    name: "rustmusic-icones",
+    name: "grassmusic-icones",
     resolveId(id) {
       if (id === ID) return RESOLU;
     },

@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-/// Identifiant Flatpak de l'appli (« dev.rustmusic.RustMusic »), posé par Flatpak au lancement.
+/// Identifiant Flatpak de l'appli (« dev.grassmusic.GrassMusic »), posé par Flatpak au lancement.
 pub fn flatpak_id() -> Option<String> {
     std::env::var("FLATPAK_ID").ok().filter(|v| !v.is_empty())
 }
@@ -91,9 +91,9 @@ pub fn request_autostart(enable: bool) -> Result<(), String> {
 
     let conn = zbus::blocking::Connection::session().map_err(|e| format!("session D-Bus : {e}"))?;
     let mut options: HashMap<&str, Value> = HashMap::new();
-    options.insert("reason", Value::from("RustMusic au démarrage de la session"));
+    options.insert("reason", Value::from("GrassMusic au démarrage de la session"));
     options.insert("autostart", Value::from(enable));
-    options.insert("commandline", Value::from(vec!["rustmusic"]));
+    options.insert("commandline", Value::from(vec!["grassmusic"]));
     conn.call_method(
         Some("org.freedesktop.portal.Desktop"),
         "/org/freedesktop/portal/desktop",

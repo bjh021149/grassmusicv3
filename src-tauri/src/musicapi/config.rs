@@ -5,6 +5,7 @@
 //! Environment variables take precedence over the JSON file.
 
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -115,6 +116,75 @@ impl MusicApiConfig {
 
 }
 
+/// Where a settings-screen write goes: the file that is actually being used,
+/// or the per-user config dir when no file exists yet.
+///
+/// Writing to `CARGO_MANIFEST_DIR` from an installed binary would silently
+/// fail (that path is a build-machine leftovers), so the fallback is always
+/// `dirs::config_dir()/grassmusic/musicapi.config.json`.
+pub fn save_path() -> PathBuf {
+    if let Ok(p) = std::env::var("GM_CONFIG_PATH") {
+        return PathBuf::from(p);
+    }
+    // Pick the first candidate that actually exists — that is the file
+    // `load_json()` reads. Skipping the first one would write to a different
+    // file than the one in use (dev builds read src-tauri/musicapi.config.json).
+    for path in candidate_paths() {
+        if path.exists() {
+            return path;
+        }
+    }
+    dirs::config_dir()
+        .map(|d| d.join("grassmusic").join("musicapi.config.json"))
+        .unwrap_or_else(|| PathBuf::from("musicapi.config.json"))
+}
+
+/// Keys currently forced by environment variables. The UI shows them as
+/// read-only: writing the JSON file cannot override an env var.
+pub fn env_overrides() -> Vec<&'static str> {
+    [
+        "GM_NETEASE_BASE",
+        "GM_NETEASE_COOKIE",
+        "GM_ALIST_BASE",
+        "GM_ALIST_USER",
+        "GM_ALIST_PASS",
+        "GM_METADATA_BASE",
+        "GM_MUSIC_ROOT",
+    ]
+    .into_iter()
+    .filter(|k| std::env::var(k).map(|v| !v.is_empty()).unwrap_or(false))
+    .collect()
+}
+
+/// Full configuration view for the settings screen. Secrets are masked:
+/// the frontend never receives a cookie or password it did not just type.
+pub fn public_view(config: &MusicApiConfig) -> Value {
+    let masked = |s: &str| {
+        if s.is_empty() {
+            "".to_string()
+        } else {
+            format!("•••••• ({})", s.chars().count())
+        }
+    };
+    json!({
+        "netease": {
+            "base_url": config.netease.base_url,
+            "cookie_set": !config.netease.cookie.is_empty(),
+            "cookie_masked": masked(&config.netease.cookie),
+        },
+        "alist": {
+            "base_url": config.alist.base_url,
+            "username": config.alist.username,
+            "password_set": !config.alist.password.is_empty(),
+            "password_masked": masked(&config.alist.password),
+        },
+        "metadata": { "base_url": config.metadata.base_url },
+        "music_root_path": config.music_root_path,
+        "config_path": save_path().to_string_lossy(),
+        "env_overrides": env_overrides(),
+    })
+}
+
 fn load_json() -> Option<RawConfig> {
     for path in candidate_paths() {
         if let Ok(text) = std::fs::read_to_string(&path) {
@@ -124,6 +194,35 @@ fn load_json() -> Option<RawConfig> {
         }
     }
     None
+}
+
+/// Raw JSON at the canonical save path (defaults to `{}` when absent).
+pub fn load_raw_value() -> Value {
+    std::fs::read_to_string(save_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({}))
+}
+
+/// Normalize an AList root the same way `load()` does, so the UI cannot
+/// persist a path that will be rewritten on the next launch.
+pub fn normalize_root(root: &str) -> String {
+    let root = root.trim();
+    let root = format!("/{}", root.trim_start_matches('/'));
+    let root = root.trim_end_matches('/').to_string();
+    if root.is_empty() { "/".into() } else { root }
+}
+
+/// Persist the raw JSON. A write failure must reach the caller: a settings
+/// screen that reports success while nothing was saved is worse than no UI.
+pub fn write_raw_value(value: &Value) -> Result<(), String> {
+    let path = save_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn candidate_paths() -> Vec<PathBuf> {
@@ -167,5 +266,22 @@ mod tests {
     #[test]
     fn no_csrf_returns_none() {
         assert_eq!(csrf_from_cookie("MUSIC_U=abc"), None);
+    }
+
+    #[test]
+    fn save_path_prefers_the_file_that_is_actually_loaded() {
+        // In dev the manifest-dir config is candidate #1; writing to a later
+        // candidate would report success while load() keeps reading the old one.
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("musicapi.config.json");
+        assert!(manifest.exists(), "dev config file must exist for this assertion");
+        let paths = candidate_paths();
+        assert_eq!(paths.first().unwrap(), &manifest);
+    }
+
+    #[test]
+    fn normalize_root_is_idempotent() {
+        assert_eq!(normalize_root("nas/音乐/"), "/nas/音乐");
+        assert_eq!(normalize_root("/nas/音乐"), "/nas/音乐");
+        assert_eq!(normalize_root("///"), "/");
     }
 }

@@ -18,6 +18,7 @@
   import GhostButton from "#lib/components/ui/button/GhostButton.svelte";
   import ResetConfirmPopin from "#lib/components/settings/ResetConfirmPopin.svelte";
   import ServersSettings from "#lib/components/settings/ServersSettings.svelte";
+  import MusicServicesSettings from "#lib/components/settings/MusicServicesSettings.svelte";
   import ToggleSwitch from "#lib/components/ui/input/ToggleSwitch.svelte";
   import { artistCheck, openArtistReport } from "#lib/stores/library/artistCheck.store";
 
@@ -126,7 +127,7 @@
     const jour = new Date().toISOString().slice(0, 10);
     const chemin = await save({
       title: $t("settings.export_dialog_title"),
-      defaultPath: `rustmusic-${jour}.json`,
+      defaultPath: `grassmusic-${jour}.json`,
       filters: [{ name: $t("settings.export_file_type"), extensions: ["json"] }],
     });
 
@@ -294,6 +295,8 @@
 </OptionGroup>
 
 <!-- ─── Sauvegarde ─── -->
+<MusicServicesSettings />
+
 <ServersSettings />
 
 <OptionGroup foldKey="settings.backup_group" title={$t("settings.backup_group")} hint={$t("settings.backup_group_hint")}>

@@ -380,7 +380,7 @@ pub fn dop_format_supported(id: AudioDeviceID, carrier_rate: u32, channels: u16)
     if !supports_nominal_rate(id, carrier_rate) {
         // On logue les rates RÉELLEMENT déclarés : c'est la seule information
         // qui permette à l'utilisateur de trancher entre « mon DAC est bridé »
-        // et « rustmusic interroge mal CoreAudio ».
+        // et « grassmusic interroge mal CoreAudio ».
         let declared: Vec<String> = available_nominal_rates(id)
             .iter()
             .map(|r| {

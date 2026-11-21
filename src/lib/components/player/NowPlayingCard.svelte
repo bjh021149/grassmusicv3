@@ -16,7 +16,7 @@ let currentTrack = $derived($queueState.tracks[currentIndex] ?? null);
 
 // Variantes de style :
 //  - "default" → fond blanc/dark neutre (QueuePanel)
-//  - "blur"    → semi-transparent sur fond sombre flouté (LyricsPanel)
+//  - "blur"    → semi-transparent sur fond sombre flouté
 let cardClasses = $derived(
     variant === "blur"
         ? "bg-white/8 backdrop-blur-md border-white/12 shadow-[0_2px_12px_rgba(0,0,0,0.3)]"

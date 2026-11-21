@@ -71,7 +71,7 @@ mod tests {
     use super::*;
 
     fn gvfs(nom: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustmusic-remount-{nom}-{}", std::process::id())).join("gvfs");
+        let dir = std::env::temp_dir().join(format!("grassmusic-remount-{nom}-{}", std::process::id())).join("gvfs");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
         std::fs::create_dir_all(&dir).unwrap();
         dir

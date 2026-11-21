@@ -25,6 +25,9 @@
   import CloudMark from "#lib/components/ui/status/CloudMark.svelte";
   import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
   import type { TrackListView } from "#lib/types/ui/library/track/TrackListView";
+  import { musicApi } from "#lib/services/musicapi";
+  import { playNeteaseSongs, withNeteaseCovers, coverOf, artistOf, albumOf, durationOf, type NeteaseSong } from "#lib/services/neteasePlay";
+  import { withTimeout } from "#lib/helper/tools/asyncTools";
 
   const query = $derived(page.url.searchParams.get("q") ?? "");
   let results = $state<SearchResult[]>([]);
@@ -32,28 +35,50 @@
   // Fiches complètes des morceaux trouvés (durée, qualité), par chemin.
   let fiches = $state<Map<string, TrackListView>>(new Map());
   let menu = $state<{ x: number; y: number; result: SearchResult } | null>(null);
+  // 在线结果与本地库并行取，失败只降级为「仅本地」。
+  let onlineSongs = $state<NeteaseSong[]>([]);
+  let onlineLoading = $state(false);
 
-  type Filtre = "all" | "tracks" | "albums" | "artists" | "composers";
+  type Filtre = "all" | "tracks" | "albums" | "artists" | "composers" | "online";
   let filtre = $state<Filtre>("all");
 
   $effect(() => {
-    if (query.length >= 2) void doSearch(query);
+    if (query.length >= 2) doSearch(query);
   });
 
-  async function doSearch(q: string) {
+  function doSearch(q: string) {
+    filtre = "all";
     loading = true;
-    try {
-      const r = await invoke<SearchResult[]>("search", { query: q, limit: 50, profilId: $profilSelector.profilSelected?.id ?? 0, sourceId: $sourceFilter });
-      if (q !== query) return;
-      results = r;
-      const paths = r.filter((x) => x.result_type === "track" && x.path).map((x) => x.path as string);
-      const vues = paths.length ? await invoke<TrackListView[]>("get_tracks_view_by_paths", { paths }) : [];
-      fiches = new Map(vues.map((v) => [v.path, v]));
-    } catch (e) {
-      console.error("Search failed:", e);
-    } finally {
-      loading = false;
-    }
+    onlineLoading = true;
+    onlineSongs = [];
+
+    // 本地：先到先显示，在线服务挂起不影响本地结果。
+    void invoke<SearchResult[]>("search", { query: q, limit: 50, profilId: $profilSelector.profilSelected?.id ?? 0, sourceId: $sourceFilter })
+      .then(async (r) => {
+        if (q !== query) return;
+        results = r;
+        const paths = r.filter((x) => x.result_type === "track" && x.path).map((x) => x.path as string);
+        const vues = paths.length ? await invoke<TrackListView[]>("get_tracks_view_by_paths", { paths }) : [];
+        if (q !== query) return;
+        fiches = new Map(vues.map((v) => [v.path, v]));
+      })
+      .catch((e) => { console.error("Search failed:", e); if (q === query) results = []; })
+      .finally(() => { if (q === query) loading = false; });
+
+    // 在线：网易搜索结果不含封面 URL，再用 /song/detail 批量补。
+    void withTimeout(musicApi.search<any>(q, 1, 30, 0), 2500)
+      .then((r) => {
+        if (q !== query) return;
+        const list = (r as any)?.result?.songs;
+        onlineSongs = Array.isArray(list) ? list : [];
+        if (!onlineSongs.length) return;
+        // 封面写回歌曲对象：行内展示与点击播放读同一份数据。
+        void withNeteaseCovers(onlineSongs)
+          .then((enriched) => { if (q === query) onlineSongs = enriched; })
+          .catch(() => {});
+      })
+      .catch(() => { if (q === query) onlineSongs = []; })
+      .finally(() => { if (q === query) onlineLoading = false; });
   }
 
   // « Toutes les sources » : un même résultat local et serveur n'en fait qu'un (version préférée en tête).
@@ -79,7 +104,11 @@
     if (r.result_type === "track" && r.path) handlePlayTrack(r.path, toQueue(tracks.map((x) => (x === hit ? { ...r, versions: hit.versions } : x))));
     else open(r);
   }
-  const playAll = () => tracks[0]?.path && handlePlayTrack(tracks[0].path, toQueue(tracks));
+  const playAll = () => {
+    if (tracks[0]?.path) handlePlayTrack(tracks[0].path, toQueue(tracks));
+    else if (onlineSongs.length) void playNeteaseSongs(onlineSongs, 0);
+  };
+  const playOnline = (i: number) => void playNeteaseSongs(onlineSongs, i);
 
   const typeLabel = (type: string) =>
     $t(type === "track" ? "track_view.kicker" : type === "album" ? "sidebar.album" : type === "composer" ? "composers_view.kicker" : "sidebar.artist");
@@ -125,6 +154,33 @@
             class="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer opacity-0 group-hover:opacity-100 text-(--rg-mu) hover:text-(--rg-tx) hover:bg-(--rg-s2)">
       <Icon icon="material-symbols:more-horiz" width="20" />
     </button>
+  </div>
+{/snippet}
+
+{#snippet onlineRow(s: NeteaseSong, i: number)}
+  {@const cover = coverOf(s)}
+  <div class="group grid grid-cols-[28px_44px_minmax(0,1fr)_auto_64px] items-center gap-3 px-2.5 py-2 rounded-xl transition-colors hover:bg-(--rg-hover)">
+    <button type="button" onclick={() => playOnline(i)} aria-label={$t("online.play")}
+            class="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer text-[13px] tabular-nums text-(--rg-mu)">
+      <span class="group-hover:hidden">{i + 1}</span>
+      <Icon icon="material-symbols:play-arrow-rounded" width="22" class="hidden group-hover:block text-(--rg-g)" />
+    </button>
+    {#if cover}
+      <img src={cover} alt="" class="w-11 h-11 rounded-lg object-cover bg-(--rg-s2)" />
+    {:else}
+      <span class="w-11 h-11 rounded-lg flex items-center justify-center bg-(--rg-s2) text-(--rg-mu)"><Icon icon="material-symbols:music-note-rounded" width="18" /></span>
+    {/if}
+    <div class="min-w-0">
+      <p class="text-[14px] font-semibold truncate text-(--rg-tx)" title={s.name}>{s.name}</p>
+      <p class="text-[12.5px] truncate text-(--rg-mu)">{[artistOf(s), albumOf(s)].filter(Boolean).join(" · ")}</p>
+    </div>
+    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider
+                 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+      {$t("search.online_badge")}
+    </span>
+    <span class="text-right text-[13px] tabular-nums text-(--rg-mu)">
+      {durationOf(s) ? minutesSeconds(durationOf(s) / 1000) : ""}
+    </span>
   </div>
 {/snippet}
 
@@ -190,9 +246,10 @@
         <span><b class="font-bold text-(--rg-tx)">{n(albums.length)}</b> {$t("library.albums").toLowerCase()}</span>
         <span><b class="font-bold text-(--rg-tx)">{n(artists.length)}</b> {$t("library.artists").toLowerCase()}</span>
         {#if composers.length}<span><b class="font-bold text-(--rg-tx)">{n(composers.length)}</b> {$t("composers_view.mode_composers").toLowerCase()}</span>{/if}
+        {#if onlineSongs.length}<span><b class="font-bold text-(--rg-tx)">{n(onlineSongs.length)}</b> {$t("search.online_badge")}</span>{/if}
       </div>
     </div>
-    {#if tracks.length}
+    {#if tracks.length || onlineSongs.length}
       <button type="button" onclick={playAll}
               class="h-10 px-4 inline-flex items-center gap-2 rounded-xl cursor-pointer text-sm font-bold bg-(--rg-g) text-(--rg-on-g) hover:brightness-110 transition">
         <Icon icon="material-symbols:play-arrow-rounded" width="20" />{$t("library.play_all")}
@@ -201,7 +258,7 @@
   </div>
 
   <!-- ─── Filtres ─── -->
-  {#if hits.length}
+  {#if hits.length || onlineSongs.length}
     <div class="shrink-0 pl-4 md:pl-8 pr-4 md:pr-14 py-3 border-t border-(--rg-line)">
       <SegmentedControl variant="discret" label={$t("search.results_for")} value={filtre} onchange={(v) => (filtre = v as Filtre)}
                         options={[
@@ -210,15 +267,16 @@
                           ...(albums.length ? [{ value: "albums", label: `${$t("library.albums")} · ${n(albums.length)}` }] : []),
                           ...(artists.length ? [{ value: "artists", label: `${$t("library.artists")} · ${n(artists.length)}` }] : []),
                           ...(composers.length ? [{ value: "composers", label: `${$t("composers_view.mode_composers")} · ${n(composers.length)}` }] : []),
+                          ...(onlineSongs.length ? [{ value: "online", label: `${$t("search.online_badge")} · ${n(onlineSongs.length)}` }] : []),
                         ]} />
     </div>
   {/if}
 
   <!-- ─── Résultats ─── -->
   <div class="flex-1 min-h-0 overflow-y-auto scrollbar-app pl-4 md:pl-8 pr-4 md:pr-14 pt-4 pb-16">
-    {#if loading && !hits.length}
+    {#if loading && !hits.length && !onlineSongs.length && !onlineLoading}
       <PageState chargement message={$t("common.loading")} />
-    {:else if !hits.length}
+    {:else if !hits.length && !onlineSongs.length && !onlineLoading}
       <div class="flex flex-col items-center justify-center text-center py-20">
         <span class="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 bg-(--rg-s2) text-(--rg-mu)">
           <Icon icon="material-symbols:search-off-rounded" width="30" />
@@ -294,12 +352,20 @@
           </div>
         </div>
       {/if}
+      {#if onlineSongs.length}
+        <div class="mb-10">
+          {@render section($t("search.online_group"), onlineSongs.length, onlineSongs.length > 8 ? "online" : null)}
+          {#each onlineSongs.slice(0, 8) as s, i (s.id)}{@render onlineRow(s, i)}{/each}
+        </div>
+      {/if}
     {:else if filtre === "tracks"}
       {#each tracks as r, i (r.id)}{@render trackRow(r, i)}{/each}
     {:else if filtre === "albums"}
       <div class="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-x-5 gap-y-6">
         {#each albums as r (r.id)}{@render albumCard(r)}{/each}
       </div>
+    {:else if filtre === "online"}
+      {#each onlineSongs as s, i (s.id)}{@render onlineRow(s, i)}{/each}
     {:else}
       <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-6">
         {#each filtre === "composers" ? composers : artists as r (r.id)}{@render artistCard(r)}{/each}

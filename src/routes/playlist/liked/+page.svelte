@@ -4,7 +4,8 @@
   import { sourceFilter } from "#lib/stores/source/sourceFilter.store";
   import { untrack } from "svelte";
   import { t } from "#lib/i18n";
-  import { liked } from "#lib/stores/playlist/like.store";
+  import { liked, likedEvent } from "#lib/stores/playlist/like.store";
+  import { neteaseSyncing } from "#lib/stores/netease/liked.store";
   import { profilSelector } from "#lib/stores/profil/profil.store";
   import { libraryStore } from "#lib/stores/library/library.store";
   import { resetTagCache } from "#lib/config/trackColumns";
@@ -28,12 +29,34 @@
     if (id != null) untrack(() => load(id, ++run));
   });
 
+  // 收藏表变动：`add`/`remove` 直接改这一行（不重读整表），只有整表重写才 reload。
+  // 这就是「点了心但列表不动」的根因修复 —— 页面列表是自己 invoke 的，
+  // 后端写库不会自动传到这儿。
+  $effect(() => {
+    const ev = $likedEvent;
+    if (!ev) return;
+    untrack(() => {
+      likedEvent.set(null); // 消费掉，避免下次进页面重放旧事件
+      if (ev.kind === "add") {
+        const row = mapTrackOutsideLibrary(ev.row);
+        if (!tracks.some((t) => t.path === row.path)) tracks = [row, ...tracks];
+      } else if (ev.kind === "remove") {
+        tracks = tracks.filter((t) => t.path !== ev.path);
+      } else if (profilId != null) {
+        void load(profilId, ++run);
+      }
+    });
+  });
+
   async function load(id: number, n: number) {
     loading = true;
     try {
       const likes = await invoke<TrackLikedView[]>("get_tracks_liked", { profilId: id, sourceId: $sourceFilter });
       const paths = [...new Set(likes.map((x) => x.path).filter(Boolean))];
-      const view = paths.length ? await invoke<TrackListView[]>("get_tracks_view_by_paths", { paths }) : [];
+      // 网易逻辑路径不在 library_tracks 里：它们的标题/歌手/封面已由 get_tracks_liked
+      // 从 library_cache 带出，不能再塞进 get_tracks_view_by_paths（2758 个绑定参数 + 查不到）。
+      const localPaths = paths.filter((p) => !p.startsWith("netease://"));
+      const view = localPaths.length ? await invoke<TrackListView[]>("get_tracks_view_by_paths", { paths: localPaths }) : [];
       if (n !== run) return;
       resetTagCache();
       // Dans l'ordre des likes, le plus récent d'abord.
@@ -49,7 +72,15 @@
   }
 
   function remove(track: TrackListView) {
-    liked.unlike(track.path);
+    // 网易逻辑路径：同时取消账号红心 + 删本地镜像。
+    const m = /^netease:\/\/(\d+)\//.exec(track.path);
+    if (m) {
+      void import("#lib/stores/netease/liked.store").then(({ unlikeNeteaseSong }) =>
+        unlikeNeteaseSong(Number(m[1])),
+      );
+    } else {
+      liked.unlike(track.path);
+    }
     tracks = tracks.filter((x) => x.id !== track.id);
   }
 </script>
@@ -57,6 +88,7 @@
 <PlaylistTracksView
   title={$t("playlist_page.liked_title")}
   kicker={$t("playlist_page.collection")}
+  subtitle={$neteaseSyncing ? $t("nplaylist.syncing") : null}
   color="#f43f5e"
   icon="material-symbols:favorite-rounded"
   {tracks}

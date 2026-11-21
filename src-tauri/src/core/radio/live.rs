@@ -14,7 +14,7 @@ use symphonia::core::io::MediaSource;
 use crate::core::podcast::fetch::client;
 
 /// Chemin donné au lecteur pour la radio en cours : il n'existe pas sur le disque.
-pub const LIVE_PATH: &str = "rustmusic-radio://live";
+pub const LIVE_PATH: &str = "grassmusic-radio://live";
 /// Différé gardé derrière le direct.
 const WINDOW: Duration = Duration::from_secs(30 * 60);
 /// Sans aucun octet pendant ce temps, on se reconnecte (côté réseau) ou on abandonne (côté lecture).

@@ -526,7 +526,7 @@ pub async fn prepare_image_from_url(url: String) -> Result<DownloadedImageView, 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     std::hash::Hash::hash(&url, &mut hasher);
     let name = format!(
-        "rustmusic-cover-{:016x}.{}",
+        "grassmusic-cover-{:016x}.{}",
         std::hash::Hasher::finish(&hasher),
         image_extension(&bytes)
     );

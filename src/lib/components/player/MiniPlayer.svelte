@@ -7,7 +7,7 @@
   import { fade } from "svelte/transition";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import CoverImg from "#lib/components/ui/image/CoverImg.svelte";
-  import LogoRustMusic from "#lib/components/ui/logo/LogoRustMusic.svelte";
+  import LogoGrassMusic from "#lib/components/ui/logo/LogoGrassMusic.svelte";
   import PlayerProgressBar from "./PlayerProgressBar.svelte";
   import { t, currentLocale } from "#lib/i18n";
   import { player } from "#lib/stores/player/player.store";
@@ -21,8 +21,9 @@
   import { displayTitle } from "#lib/helper/tools/stringTools";
   import { minutesSeconds } from "#lib/helper/tools/dateTools";
   import { dsdLabel, formatDsdRate, isDsdFormat } from "#lib/helper/tools/audioFormatTools";
-  import { getLyrics, type Lyrics } from "#lib/services/lyrics/lyrics.service";
-  import { parseLrc, findActiveLineIndex, type LrcLine } from "#lib/helper/lyrics/lrcParser";
+  import { playbackCover } from "#lib/helper/tools/playbackCover";
+  // 歌词滚动/逐字/译文与主界面（大播放层）共用同一个组件，本文件不再自带解析与滚动代码。
+  import SyncedLyrics from "#lib/components/lyrics/SyncedLyrics.svelte";
   import { exitMiniPlayer, enterMicroPlayer, setMiniExpanded, reportCollapsedHeight, miniPinned, toggleMiniPin } from "#lib/stores/ui/miniPlayer.store";
   import type { QueueTrack } from "#lib/types/db/queue/QueueTrack";
   import { radioPlayer } from "#lib/stores/radio/radioPlayer.store";
@@ -38,7 +39,10 @@
   const isPlaying = $derived(radio ? $radioPlayer.status === "playing" : $player?.status === "playing");
   const enAttente = $derived(radio ? $radioPlayer.status === "connecting" || (isPlaying && !!$player?.isPreparing) : isPlaying && !!$player?.isPreparing);
   const trackTitle = $derived(displayTitle(audioTags?.title, pathFile, $t("common.unknown_title")));
-  const coverSrc = $derived(audioTags?.attached_images?.[0]?.image_src ?? null);
+  // 封面：在线曲目没有内嵌图，队列项带着图片 URL；与播放条、大播放层同一取法。
+  const coverSrc = $derived(
+    playbackCover($queueState.tracks[$queueState.currentIndex]?.cover, audioTags?.attached_images?.[0]?.image_src),
+  );
   const duration = $derived($player?.duration ?? 0);
   const jsPosition = $derived($player?.jsPosition ?? 0);
   const percent = $derived(duration ? Math.min(100, Math.max(0, (jsPosition / duration) * 100)) : 0);
@@ -102,59 +106,7 @@
     survol = null;
   }
 
-  // ─── Paroles synchronisées ───
-  let lignes = $state<LrcLine[]>([]);
-  let texteBrut = $state<string | null>(null);
-  let source = $state<Lyrics["source"] | null>(null);
-  let etat = $state<"idle" | "loading" | "ready" | "empty">("idle");
-  let parolesDe = "";
-  let boite = $state<HTMLDivElement | null>(null);
-  const elLignes: Record<number, HTMLElement> = {};
-
-  const active = $derived(lignes.length > 0 ? findActiveLineIndex(lignes, jsPosition * 1000) : -1);
-
-  async function loadLyrics(path: string) {
-    etat = "loading";
-    lignes = [];
-    texteBrut = null;
-    source = null;
-    parolesDe = path;
-    try {
-      const res = await getLyrics(path);
-      if (parolesDe !== path) return;
-      if (!res || (!res.synced && !res.plain)) {
-        etat = "empty";
-        return;
-      }
-      if (res.synced) lignes = parseLrc(res.synced);
-      texteBrut = res.plain;
-      source = res.source;
-      etat = lignes.length > 0 || res.plain ? "ready" : "empty";
-    } catch {
-      etat = "empty";
-    }
-  }
-
-  $effect(() => {
-    if (onglet === "lyrics" && pathFile && pathFile !== parolesDe) loadLyrics(pathFile);
-  });
-
-  // La ligne courante au milieu ; sans animation à l'ouverture.
-  let dejaCentre = false;
-  $effect(() => {
-    const i = active;
-    if (onglet !== "lyrics" || i < 0 || !boite) {
-      dejaCentre = false;
-      return;
-    }
-    const el = elLignes[i];
-    if (!el) return;
-    const haut = el.offsetTop - boite.clientHeight / 2 + el.offsetHeight / 2;
-    boite.scrollTo({ top: haut, behavior: dejaCentre ? "smooth" : "instant" });
-    dejaCentre = true;
-  });
-
-  const SOURCES: Record<string, string> = { sidecar: "mini.src_sidecar", lrclib: "mini.src_lrclib", manual: "mini.src_manual", server: "mini.src_server" };
+  // ─── Paroles : rendues par SyncedLyrics (même logique que la grande vue) ───
 
   // ─── Fenêtre ───
   let entete = $state<HTMLDivElement | null>(null);
@@ -206,7 +158,7 @@
       <!-- Le vrai logo, comme la barre de titre ; toute la zone déplace la fenêtre. -->
       <div data-tauri-drag-region class="flex-1 h-full flex items-center gap-1 cursor-grab">
         <Icon icon="material-symbols-light:drag-indicator" width="16" class="shrink-0 text-(--lc-ic) opacity-60 pointer-events-none" />
-        <span class="flex pointer-events-none"><LogoRustMusic width={104} /></span>
+        <span class="flex pointer-events-none"><LogoGrassMusic width={104} /></span>
       </div>
       <button type="button" class="{tb} {$miniPinned ? 'text-(--lc-acc)!' : ''}" title={$t("mini.pin")} aria-label={$t("mini.pin")} aria-pressed={$miniPinned} onclick={toggleMiniPin}>
         <Icon icon={$miniPinned ? "material-symbols:keep" : "material-symbols-light:keep-outline"} width="17" />
@@ -228,7 +180,7 @@
         <RadioLogo path={$radioPlayer.logoPath} favicon={radio.favicon} icone={30} class="lecteur-pochette w-21 h-21 shrink-0 rounded-[10px]" />
       {:else}
       <div class="lecteur-pochette w-21 h-21 shrink-0 rounded-[10px] overflow-hidden">
-        <img src={hasTrack && coverSrc ? coverSrc : SANS_POCHETTE} alt="" class="w-full h-full object-cover" />
+        <img src={hasTrack ? coverSrc : SANS_POCHETTE} alt="" class="w-full h-full object-cover" />
       </div>
       {/if}
       <div class="min-w-0 flex-1 flex flex-col gap-0.75">
@@ -320,93 +272,67 @@
   <!-- Panneau déroulé -->
   {#if onglet}
     <div class="relative flex-1 min-h-0 flex flex-col border-t border-(--lc-trait) bg-(--lc-panneau)" in:fade={{ duration: 160, delay: 60 }}>
-      {#if onglet === "queue"}
-        <div class="flex-1 min-h-0 overflow-y-auto scrollbar-app pb-2">
-          {#if enCours}
-            <p class={entetePanneau}>{$t("mini.now_playing")}</p>
-            <div class="flex items-center gap-3 mx-1.5 py-1.5 pl-2 pr-2.5 rounded-[10px] bg-(--lc-encours)">
-              <span class="w-3.5 shrink-0"></span>
-              {@render vignette(enCours.cover)}
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-semibold text-(--lc-acc)">{enCours.title}</span>
-                <span class="block truncate text-xs text-(--lc-mu)">{enCours.artist ?? ""}</span>
-              </span>
-              <span class="mini-eq flex items-end gap-0.5 h-3 shrink-0" data-pause={isPlaying ? undefined : ""}><i></i><i></i><i></i></span>
-            </div>
-          {/if}
-
-          <div class={entetePanneau}>
-            <span>{suite.length === 1 ? $t("mini.next_one") : $t("mini.next_count").replace("{n}", String(suite.length))}</span>
-            {#if suite.length > 0 && enCours}
-              <button type="button" class="normal-case tracking-normal text-[11px] font-semibold cursor-pointer text-(--lc-mu) hover:text-(--lc-tx)"
-                      title={$t("mini.clear_next_hint")} onclick={() => queueState.clearUpcoming()}>{$t("mini.clear_next")}</button>
-            {/if}
+      <!-- Les deux onglets restent montés : revenir sur « Paroles » ne relance pas le chargement. -->
+      <div class={onglet === "queue" ? "flex-1 min-h-0 overflow-y-auto scrollbar-app pb-2" : "hidden"}>
+        {#if enCours}
+          <p class={entetePanneau}>{$t("mini.now_playing")}</p>
+          <div class="flex items-center gap-3 mx-1.5 py-1.5 pl-2 pr-2.5 rounded-[10px] bg-(--lc-encours)">
+            <span class="w-3.5 shrink-0"></span>
+            {@render vignette(enCours.cover)}
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-semibold text-(--lc-acc)">{enCours.title}</span>
+              <span class="block truncate text-xs text-(--lc-mu)">{enCours.artist ?? ""}</span>
+            </span>
+            <span class="mini-eq flex items-end gap-0.5 h-3 shrink-0" data-pause={isPlaying ? undefined : ""}><i></i><i></i><i></i></span>
           </div>
-
-          {#if suite.length === 0}
-            <p class="px-4 py-4 text-xs text-(--lc-mu)">{$t("mini.queue_empty")}</p>
-          {:else}
-            {#each suite as track, i (track.queueId)}
-              <div
-                data-qi={i}
-                role="button"
-                tabindex="0"
-                class="group flex items-center gap-3 mx-1.5 py-1.5 pl-2 pr-2.5 rounded-[10px] cursor-pointer transition-colors hover:bg-(--lc-survol)
-                       {depart === i ? 'opacity-50' : ''} {depart !== null && survol === i && depart !== i ? 'shadow-[inset_0_2px_0_var(--lc-acc)]' : ''}"
-                onclick={() => playAt(track, i)}
-                onkeydown={(e) => { if (e.key === "Enter") playAt(track, i); }}
-              >
-                <span class="w-3.5 shrink-0 flex justify-center text-(--lc-mu2) opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-                      title={$t("mini.move")} role="presentation" onpointerdown={(e) => grab(e, i)} onpointermove={drag} onpointerup={drop}
-                      onclick={(e) => e.stopPropagation()}>
-                  <Icon icon="material-symbols-light:drag-indicator" width="16" />
-                </span>
-                {@render vignette(track.cover)}
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate text-sm font-semibold text-(--lc-tx)">{track.title}</span>
-                  <span class="block truncate text-xs text-(--lc-mu)">{track.artist ?? ""}</span>
-                </span>
-                {#if track.duration}
-                  <span class="font-mono text-[11px] tabular-nums text-(--lc-mu) group-hover:hidden">{minutesSeconds(track.duration)}</span>
-                {/if}
-                <button type="button" class="hidden group-hover:flex w-6.5 h-6.5 items-center justify-center rounded-md cursor-pointer text-(--lc-mu) hover:bg-(--lc-survol) hover:text-(--lc-tx)"
-                        title={$t("mini.remove")} aria-label={$t("mini.remove")} onclick={(e) => { e.stopPropagation(); queueState.removeTrack(track.queueId); }}>
-                  <Icon icon="material-symbols-light:close-rounded" width="16" />
-                </button>
-              </div>
-            {/each}
-          {/if}
-        </div>
-      {:else}
-        <div bind:this={boite} class="mini-paroles relative flex-1 min-h-0 overflow-y-auto scrollbar-app">
-          {#if etat === "loading"}
-            <p class="py-24 text-center text-xs text-(--lc-mu)">{$t("mini.lyrics_loading")}</p>
-          {:else if lignes.length > 0}
-            <div class="h-27.5"></div>
-            {#each lignes as ligne, i (i)}
-              <button
-                type="button"
-                bind:this={elLignes[i]}
-                class="block w-full text-left px-5 py-1.25 text-[17px] font-bold leading-[1.35] text-pretty origin-left cursor-pointer
-                       transition-[color,transform] duration-250 hover:text-(--lc-tx2)
-                       {i === active ? 'text-(--lc-tx) scale-104 first-letter:text-(--lc-acc)' : i < active ? 'text-(--lc-ly-passe)' : 'text-(--lc-ly)'}"
-                title={$t("mini.jump_line")}
-                onclick={() => playerService.seekTo(ligne.timeMs / 1000)}
-              >{ligne.text || "♪"}</button>
-            {/each}
-            <div class="h-27.5"></div>
-          {:else if texteBrut}
-            <p class="px-5 py-4 text-sm leading-relaxed whitespace-pre-wrap text-(--lc-tx2)">{texteBrut}</p>
-          {:else}
-            <p class="py-24 text-center text-xs text-(--lc-mu)">{$t("mini.lyrics_empty")}</p>
-          {/if}
-        </div>
-        {#if etat === "ready"}
-          <span class="shrink-0 h-6.5 flex items-center px-4 text-[10px] text-(--lc-mu2) border-t border-(--lc-trait)">
-            {lignes.length > 0 ? $t("mini.lyrics_synced") : $t("mini.lyrics_plain")}{#if source && SOURCES[source]} · {$t(SOURCES[source])}{/if}
-          </span>
         {/if}
-      {/if}
+
+        <div class={entetePanneau}>
+          <span>{suite.length === 1 ? $t("mini.next_one") : $t("mini.next_count").replace("{n}", String(suite.length))}</span>
+          {#if suite.length > 0 && enCours}
+            <button type="button" class="normal-case tracking-normal text-[11px] font-semibold cursor-pointer text-(--lc-mu) hover:text-(--lc-tx)"
+                    title={$t("mini.clear_next_hint")} onclick={() => queueState.clearUpcoming()}>{$t("mini.clear_next")}</button>
+          {/if}
+        </div>
+
+        {#if suite.length === 0}
+          <p class="px-4 py-4 text-xs text-(--lc-mu)">{$t("mini.queue_empty")}</p>
+        {:else}
+          {#each suite as track, i (track.queueId)}
+            <div
+              data-qi={i}
+              role="button"
+              tabindex="0"
+              class="group flex items-center gap-3 mx-1.5 py-1.5 pl-2 pr-2.5 rounded-[10px] cursor-pointer transition-colors hover:bg-(--lc-survol)
+                     {depart === i ? 'opacity-50' : ''} {depart !== null && survol === i && depart !== i ? 'shadow-[inset_0_2px_0_var(--lc-acc)]' : ''}"
+              onclick={() => playAt(track, i)}
+              onkeydown={(e) => { if (e.key === "Enter") playAt(track, i); }}
+            >
+              <span class="w-3.5 shrink-0 flex justify-center text-(--lc-mu2) opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+                    title={$t("mini.move")} role="presentation" onpointerdown={(e) => grab(e, i)} onpointermove={drag} onpointerup={drop}
+                    onclick={(e) => e.stopPropagation()}>
+                <Icon icon="material-symbols-light:drag-indicator" width="16" />
+              </span>
+              {@render vignette(track.cover)}
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-semibold text-(--lc-tx)">{track.title}</span>
+                <span class="block truncate text-xs text-(--lc-mu)">{track.artist ?? ""}</span>
+              </span>
+              {#if track.duration}
+                <span class="font-mono text-[11px] tabular-nums text-(--lc-mu) group-hover:hidden">{minutesSeconds(track.duration)}</span>
+              {/if}
+              <button type="button" class="hidden group-hover:flex w-6.5 h-6.5 items-center justify-center rounded-md cursor-pointer text-(--lc-mu) hover:bg-(--lc-survol) hover:text-(--lc-tx)"
+                      title={$t("mini.remove")} aria-label={$t("mini.remove")} onclick={(e) => { e.stopPropagation(); queueState.removeTrack(track.queueId); }}>
+                <Icon icon="material-symbols-light:close-rounded" width="16" />
+              </button>
+            </div>
+          {/each}
+        {/if}
+      </div>
+
+      <div class={onglet === "lyrics" ? "flex flex-col flex-1 min-h-0" : "hidden"}>
+        <SyncedLyrics variant="mini" visible={onglet === "lyrics"} />
+      </div>
     </div>
   {/if}
 </div>

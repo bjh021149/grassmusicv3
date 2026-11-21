@@ -1,8 +1,8 @@
 //! Client Last.fm : connexion par le navigateur (`auth.getToken` → autorisation → `auth.getSession`),
 //! écoutes (`track.scrobble`, 50 par envoi) et morceau en cours (`track.updateNowPlaying`).
 //!
-//! Chaque appel est signé avec le secret d'une clé d'API : celle de RustMusic, injectée à la
-//! compilation (variables `RUSTMUSIC_LASTFM_API_KEY` / `_SECRET` ou `keys/lastfm.local`, voir build.rs ;
+//! Chaque appel est signé avec le secret d'une clé d'API : celle de GrassMusic, injectée à la
+//! compilation (variables `GRASSMUSIC_LASTFM_API_KEY` / `_SECRET` ou `keys/lastfm.local`, voir build.rs ;
 //! jamais dans le dépôt), ou celle de l'utilisateur.
 
 use std::time::Duration;
@@ -24,9 +24,9 @@ pub struct Credentials {
     pub secret: String,
 }
 
-/// La clé de RustMusic, si cette compilation en a reçu une.
+/// La clé de GrassMusic, si cette compilation en a reçu une.
 pub fn builtin() -> Option<Credentials> {
-    match (option_env!("RUSTMUSIC_LASTFM_API_KEY"), option_env!("RUSTMUSIC_LASTFM_API_SECRET")) {
+    match (option_env!("GRASSMUSIC_LASTFM_API_KEY"), option_env!("GRASSMUSIC_LASTFM_API_SECRET")) {
         (Some(key), Some(secret)) if !key.trim().is_empty() && !secret.trim().is_empty() => {
             Some(Credentials { key: key.trim().into(), secret: secret.trim().into() })
         }
@@ -91,7 +91,7 @@ pub async fn get_token(creds: &Credentials) -> Result<String, ApiError> {
     v.get("token").and_then(Value::as_str).map(str::to_string).ok_or_else(|| ApiError::Network("jeton absent".into()))
 }
 
-/// La page où l'utilisateur autorise RustMusic.
+/// La page où l'utilisateur autorise GrassMusic.
 pub fn auth_url(creds: &Credentials, token: &str) -> String {
     format!("{AUTH_PAGE}?api_key={}&token={}", urlencoding::encode(&creds.key), urlencoding::encode(token))
 }

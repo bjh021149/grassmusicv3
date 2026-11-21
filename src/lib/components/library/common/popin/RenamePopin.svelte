@@ -26,8 +26,8 @@
   } = $props();
 
   /** Le motif retenu la dernière fois : on retape rarement le sien. */
-  const STORAGE_KEY = "rustmusic:rename-pattern";
-  const TREE_KEY = "rustmusic:tree-pattern";
+  const STORAGE_KEY = "grassmusic:rename-pattern";
+  const TREE_KEY = "grassmusic:tree-pattern";
 
   let workshop = $derived($tagWorkshop);
   /** Les lignes cochées, ou tout l'atelier si rien n'est coché. */

@@ -70,14 +70,22 @@ pub async fn add_track_liked(
     profil_id: i64,
 ) -> Result<TrackLiked, String> {
 
-    let library_cache_id: Option<i64> = LibraryCacheRepository::get_library_cache_id_by_path(&state.pool, &path)
+    let mut library_cache_id: Option<i64> = LibraryCacheRepository::get_library_cache_id_by_path(&state.pool, &path)
             .await
             .map_err(|e| e.to_string())?;
+
+    // 网易歌第一次点心时本地还没有元数据（列表里会变成一行空标题）：
+    // 按 path 里的 id 补一次 `/song/detail`，顺带写进三表。
+    if library_cache_id.is_none() && path.starts_with("netease://") {
+        library_cache_id = crate::musicapi::commands::hydrate_netease_path(&state.pool, &path).await;
+    }
 
     let track_liked: TrackLiked = match TrackLikedRepository::insert_track_liked(&state.pool, &path, profil_id, library_cache_id).await {
         Ok(library) => library,
         Err(e) => return Err(format!("Failed to insert track liked : {}", e))
     };
+    // 之前在本机取消过 ⇒ 重新点心要清墓碑，否则下次对账会把它当「已取消」跳过。
+    crate::musicapi::commands::remember_netease_like(&state.pool, profil_id, &path).await;
     send_feedback(&state, path, Feedback::Star(true));
 
     Ok(track_liked)
@@ -108,6 +116,9 @@ pub async fn remove_track_liked(
     if let Err(e) = TrackLikedRepository::remove_track_liked(&state.pool, &path, profil_id).await {
         log::warn!("remove_track_liked failed: {}", e);
     }
+    // 网易歌：账号 likelist 里它还在，光删本地行下次对账会长回来 ⇒ 记墓碑，
+    // 并尽力通知账号取消（网络失败只记日志）。
+    crate::musicapi::commands::forget_netease_like(&state.pool, profil_id, &path).await;
     send_feedback(&state, path, Feedback::Star(false));
 
     Ok(())
