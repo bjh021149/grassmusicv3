@@ -21,6 +21,8 @@ import ProfilSelectorPopin from "#lib/components/header/ProfilSelectorPopin.svel
 import Titlebar from "#lib/components/ui/titlebar/Titlebar.svelte";
 import Popin from "#lib/components/ui/popin/Popin.svelte";
 import { libraryStore } from "#lib/stores/library/library.store";
+import { playlistStore } from "#lib/stores/playlist/playlist.store";
+import { liked } from "#lib/stores/playlist/like.store";
 import { queueState } from "#lib/stores/queue/queueState.store";
 import { playerService } from "#lib/services/player/player.service";
 import { importProgressStore } from "#lib/stores/library/importProgress.store";
@@ -142,6 +144,8 @@ onMount(async () => {
   }
 
   await libraryStore.init();
+  await playlistStore.init();
+  void liked.refresh();
   // Serveurs : pastille verte ou rouge sur les bibliothèques distantes.
   serverStore.watch();
   await queueState.init();

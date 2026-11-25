@@ -124,7 +124,7 @@ pub async fn preview_rename(
     };
     let root = library_root.unwrap_or_default();
     if restructure && root.trim().is_empty() {
-        return Err("Aucun dossier de destination.".to_string());
+        return Err("No destination folder specified / 未指定目标文件夹".to_string());
     }
 
     let inputs: Vec<FileInput> = files
@@ -241,7 +241,7 @@ pub async fn apply_rename(
     if options.cleanup_empty {
         options.roots = LibraryDirRepository::active_paths(&state.pool, library_id.unwrap_or(0))
             .await
-            .map_err(|e| format!("Lecture des dossiers : {e}"))?;
+            .map_err(|e| format!("Failed to read folders: {e} / 读取文件夹失败: {e}"))?;
     }
 
     move_service::apply_moves(&state.pool, library_id, kind, &pattern, moves, options).await

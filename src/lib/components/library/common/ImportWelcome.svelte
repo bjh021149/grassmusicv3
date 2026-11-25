@@ -13,6 +13,8 @@ import { handleAddDirectory, handleAddFiles } from "#lib/actions/library/Library
 import { SECTIONS_BIBLIOTHEQUE, rememberTab } from "#lib/config/libraryTabs";
 import { errorMessage } from "#lib/helper/tools/errorTools";
 import type { Library } from "#lib/types/db/library/Library";
+import AddLocalFolderPopin from "#lib/components/library/common/popin/AddLocalFolderPopin.svelte";
+import AddOpenlistFolderPopin from "#lib/components/library/common/popin/AddOpenlistFolderPopin.svelte";
 
 let { section: cleSection = null, library = null }: { section?: string | null; library?: Library | null } = $props();
 
@@ -24,6 +26,9 @@ const section = $derived(SECTIONS_BIBLIOTHEQUE.find((o) => o.key === cleSection 
 let nom = $state("");
 let erreur = $state<string | null>(null);
 let enCours = $state(false);
+let localPopinOpen = $state(false);
+let openlistPopinOpen = $state(false);
+let targetLibId = $state<number | null>(null);
 
 const imp = $derived($importProgressStore);
 
@@ -44,23 +49,43 @@ async function ensureLibrary(): Promise<number | null> {
   return $libraryStore.librarySelected?.id ?? null;
 }
 
+async function openLocalPicker() {
+  const id = await ensureLibrary();
+  if (!id) return;
+  targetLibId = id;
+  localPopinOpen = true;
+}
+
+async function openOpenlistPicker() {
+  const id = await ensureLibrary();
+  if (!id) return;
+  targetLibId = id;
+  openlistPopinOpen = true;
+}
+
+async function handleAdded() {
+  if (targetLibId) {
+    goto(`/library/${targetLibId}`);
+  }
+}
+
 async function importer(type: "dossier" | "fichiers") {
+  if (type === "dossier") {
+    await openLocalPicker();
+    return;
+  }
   if (enCours) return;
   erreur = null;
   enCours = true;
   try {
-    const dossier = type === "dossier" ? await pickFolder() : null;
-    const fichiers = type === "fichiers" ? await pickFiles() : [];
-    if (!dossier && fichiers.length === 0) return;
+    const fichiers = await pickFiles();
+    if (fichiers.length === 0) return;
 
     const id = await ensureLibrary();
     if (!id) return;
-    // Dans une bibliothèque vide, on reste sur l'onglet : la progression s'y affiche.
     const rediriger = !library;
     if (rediriger && section) rememberTab(id, section.key);
-
-    if (dossier) handleAddDirectory(id, rediriger, dossier);
-    else handleAddFiles(id, rediriger, fichiers);
+    handleAddFiles(id, rediriger, fichiers);
   } finally {
     enCours = false;
   }
@@ -130,8 +155,8 @@ async function importer(type: "dossier" | "fichiers") {
       </button>
     {/if}
 
-    <!-- ─── Les deux façons d'importer ─── -->
-    <div class="grid grid-cols-1 @3xl:grid-cols-[1.4fr_1fr] gap-4">
+    <!-- ─── 导入方式 ─── -->
+    <div class="grid grid-cols-1 @2xl:grid-cols-2 @4xl:grid-cols-3 gap-4">
       <button
         type="button"
         disabled={enCours}
@@ -148,6 +173,27 @@ async function importer(type: "dossier" | "fichiers") {
         <span class="flex flex-col gap-1.5">
           <b class="text-[22px] font-extrabold tracking-[-0.015em]">{$t("import_page.folder_title")}</b>
           <span class="text-[14px] leading-relaxed opacity-80 max-w-md">{$t("import_page.folder_desc")}</span>
+        </span>
+        <Icon icon="material-symbols:arrow-forward-rounded" width="26"
+              class="absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+      </button>
+
+      <button
+        type="button"
+        disabled={enCours}
+        class="carte group relative overflow-hidden flex flex-col gap-4 p-7 rounded-[20px] text-left cursor-pointer
+               bg-sky-600 text-white hover:bg-sky-500 shadow-md disabled:opacity-60 disabled:cursor-default"
+        onclick={openOpenlistPicker}
+      >
+        <span class="absolute top-5 right-5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-black/20">
+          云盘 / NAS
+        </span>
+        <span class="w-14 h-14 rounded-2xl flex items-center justify-center bg-black/15">
+          <Icon icon="material-symbols:cloud-sync-outline-rounded" width="30" />
+        </span>
+        <span class="flex flex-col gap-1.5">
+          <b class="text-[22px] font-extrabold tracking-[-0.015em]">导入 OpenList 文件夹</b>
+          <span class="text-[14px] leading-relaxed opacity-90 max-w-md">同步 115网盘、夸克或家庭 NAS 音乐目录，支持整轨 CUE/FPL 分轨</span>
         </span>
         <Icon icon="material-symbols:arrow-forward-rounded" width="26"
               class="absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
@@ -197,6 +243,14 @@ async function importer(type: "dossier" | "fichiers") {
     </div>
   </div>
 </div>
+
+{#if localPopinOpen && targetLibId != null}
+  <AddLocalFolderPopin bind:open={localPopinOpen} libraryId={targetLibId} onadded={handleAdded} />
+{/if}
+
+{#if openlistPopinOpen && targetLibId != null}
+  <AddOpenlistFolderPopin bind:open={openlistPopinOpen} libraryId={targetLibId} onadded={handleAdded} />
+{/if}
 
 <style>
   .carte {

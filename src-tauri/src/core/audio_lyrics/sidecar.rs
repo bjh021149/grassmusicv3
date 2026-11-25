@@ -1,4 +1,4 @@
-use std::path::Path;
+
 
 /// Cherche un fichier `.lrc` à côté du fichier audio.
 /// Exemple : `Nirvana - Smells Like Teen Spirit.flac` → cherche
@@ -7,8 +7,8 @@ use std::path::Path;
 /// Retourne le contenu brut du LRC (toutes lignes, timestamps inclus).
 /// `None` si pas de fichier sidecar trouvé ou s'il est vide.
 pub fn read_sidecar_lrc(audio_path: &str) -> Option<String> {
-    let path = Path::new(audio_path);
-    let lrc_path = path.with_extension("lrc");
+    let (real_path, _) = crate::helper::fpl::parse_subtrack_path(audio_path);
+    let lrc_path = real_path.with_extension("lrc");
 
     if !lrc_path.exists() {
         return None;

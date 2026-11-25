@@ -22,6 +22,11 @@ impl MetadataRepository {
     /// 2. 冲突更新用 `COALESCE(excluded.x, metadata.x)` —— 这次没提供的字段
     ///    （网易没给年份、批量同步没带简介）不会把上次已有的值清成 NULL。
     pub async fn upsert(pool: &SqlitePool, data: &MediaMetadataUpsert) -> Result<MediaMetadata, sqlx::Error> {
+        let mut conn = pool.acquire().await?;
+        Self::upsert_conn(&mut *conn, data).await
+    }
+
+    pub async fn upsert_conn(conn: &mut sqlx::SqliteConnection, data: &MediaMetadataUpsert) -> Result<MediaMetadata, sqlx::Error> {
         let normalized = normalize_for_id(&data.name);
         sqlx::query_as::<_, MediaMetadata>(
             r#"
@@ -64,7 +69,7 @@ impl MetadataRepository {
         .bind(data.duration_ms)
         .bind(&data.cover_url)
         .bind(&data.extra)
-        .fetch_one(pool)
+        .fetch_one(&mut *conn)
         .await
     }
 

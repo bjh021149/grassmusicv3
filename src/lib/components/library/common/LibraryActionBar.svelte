@@ -6,6 +6,7 @@ import { handleAddDirectory } from "#lib/actions/library/LibraryAction";
 import Menu from "#lib/components/ui/menu/Menu.svelte";
 import LibraryManageMenu, { isLibraryBusy } from "#lib/components/library/common/LibraryManageMenu.svelte";
 import LibraryFoldersPopin from "#lib/components/library/common/popin/LibraryFoldersPopin.svelte";
+import AddLocalFolderPopin from "#lib/components/library/common/popin/AddLocalFolderPopin.svelte";
 import type { Library } from "#lib/types/db/library/Library";
 import type { LibraryDir } from "#lib/types/db/library/LibraryDir";
 import type { ActionEntete } from "#lib/stores/library/libraryHeader";
@@ -27,6 +28,7 @@ async function start() {
 
 let ouvert = $state(false);
 let dossiers = $state(false);
+let localPopinOpen = $state(false);
 
 const id = $derived(library.id as number);
 const occupe = $derived(isLibraryBusy(id));
@@ -38,7 +40,7 @@ const occupe = $derived(isLibraryBusy(id));
     type="button"
     class="h-10 pl-3 pr-4 rounded-[10px] flex items-center gap-2 text-sm font-bold whitespace-nowrap cursor-pointer transition-colors
            bg-(--rg-g) text-(--rg-on-g) hover:bg-[#34d673]"
-    onclick={() => (principale ? start() : handleAddDirectory(id))}
+    onclick={() => (principale ? start() : (localPopinOpen = true))}
   >
     {#if principale}
       <Icon icon={lecture ? "material-symbols:progress-activity" : principale.icone} width="20" class={lecture ? "animate-spin" : ""} />
@@ -69,4 +71,8 @@ const occupe = $derived(isLibraryBusy(id));
 
 {#if dossiers}
   <LibraryFoldersPopin bind:open={dossiers} libraryId={id} />
+{/if}
+
+{#if localPopinOpen}
+  <AddLocalFolderPopin bind:open={localPopinOpen} libraryId={id} onadded={onchange} />
 {/if}

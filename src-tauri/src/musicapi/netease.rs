@@ -97,11 +97,17 @@ impl NeteaseClient {
     }
 
     fn ensure_code(v: Value) -> Result<Value, String> {
-        let code = v.get("code").and_then(|c| c.as_i64()).unwrap_or(-1);
+        let code = v.get("code")
+            .or_else(|| v.get("status"))
+            .and_then(|c| c.as_i64())
+            .unwrap_or(-1);
         if code == 200 {
             Ok(v)
         } else {
-            let msg = v.get("msg").and_then(|m| m.as_str()).unwrap_or("未知错误");
+            let msg = v.get("msg")
+                .or_else(|| v.get("message"))
+                .and_then(|m| m.as_str())
+                .unwrap_or("未知错误");
             Err(format!("网易云返回 code={code}: {msg}"))
         }
     }
@@ -365,6 +371,44 @@ impl NeteaseClient {
             ("id", id.to_string()),
             ("like", like.to_string()),
         ]).await?;
+        Self::ensure_code(v)
+    }
+
+    /// 收藏或取消收藏歌单（`/playlist/subscribe`）。
+    /// `t`: 1 为收藏，2 为取消收藏。
+    /// `id`: 歌单 id。
+    pub async fn playlist_subscribe(&self, id: u64, t: i32) -> Result<Value, String> {
+        let params = vec![
+            ("id", id.to_string()),
+            ("t", t.to_string()),
+        ];
+        let v = match self.post("/playlist/subscribe", params.clone()).await {
+            Ok(v) => v,
+            Err(e) if e.contains("405") || e.contains("404") => {
+                self.get("/playlist/subscribe", params).await?
+            }
+            Err(e) => return Err(e),
+        };
+        Self::ensure_code(v)
+    }
+
+    /// 对歌单添加或删除歌曲（`/playlist/tracks`）。
+    /// `op`: "add" 为增加，"del" 为删除。
+    /// `pid`: 歌单 id。
+    /// `tracks`: 歌曲 id，可多个，逗号隔开。
+    pub async fn playlist_tracks(&self, op: &str, pid: u64, tracks: &str) -> Result<Value, String> {
+        let params = vec![
+            ("op", op.to_string()),
+            ("pid", pid.to_string()),
+            ("tracks", tracks.to_string()),
+        ];
+        let v = match self.post("/playlist/tracks", params.clone()).await {
+            Ok(v) => v,
+            Err(e) if e.contains("405") || e.contains("404") => {
+                self.get("/playlist/tracks", params).await?
+            }
+            Err(e) => return Err(e),
+        };
         Self::ensure_code(v)
     }
 

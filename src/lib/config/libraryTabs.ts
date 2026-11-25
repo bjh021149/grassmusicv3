@@ -18,8 +18,8 @@ export type SectionKey =
   | "mixes"
   | "playlists";
 
-/** 导航入口：合并后的「音乐库」用 `library` 代表上面四个视角。 */
-export type LibraryTabKey = "library" | "years" | "folders" | "mixes" | "playlists";
+/** 导航入口：合并后的「音乐库」用 `library` 代表曲目、艺术家、专辑、风格与文件夹视角。 */
+export type LibraryTabKey = "library" | "years" | "mixes" | "playlists";
 
 export type LibrarySection = {
   key: SectionKey;
@@ -33,21 +33,21 @@ export type LibraryTab = {
   icon: string;
 };
 
-/** 所有区块（含四个被合并的视角），按参考顺序。 */
+/** 所有区块（含合并进音乐库的视角），按参考顺序。 */
 export const SECTIONS_BIBLIOTHEQUE: LibrarySection[] = [
   { key: "tracks", labelKey: "library.tracks", icon: "material-symbols:music-note-rounded" },
   { key: "artists", labelKey: "library.artists", icon: "material-symbols:mic-external-on-outline-rounded" },
   { key: "albums", labelKey: "library.albums", icon: "material-symbols:album-outline-rounded" },
   { key: "genres", labelKey: "library.genres", icon: "material-symbols:sell-outline-rounded" },
-  { key: "years", labelKey: "library.years", icon: "material-symbols:calendar-month-outline-rounded" },
   { key: "folders", labelKey: "nav.folders", icon: "material-symbols:folder-outline-rounded" },
+  { key: "years", labelKey: "library.years", icon: "material-symbols:calendar-month-outline-rounded" },
   { key: "mixes", labelKey: "library.mixes", icon: "material-symbols:shuffle-rounded" },
   // Hors bibliothèque（歌单在个人页）：见 `sectionLink`.
   { key: "playlists", labelKey: "nav.playlists", icon: "material-symbols:queue-music-rounded" },
 ];
 
-/** 合并进「音乐库」入口的四个视角，顺序即页内分段控件的顺序。 */
-export const SECTIONS_GROUPE: SectionKey[] = ["tracks", "artists", "albums", "genres"];
+/** 合并进「音乐库」入口的视角，顺序即页内分段控件的顺序。 */
+export const SECTIONS_GROUPE: SectionKey[] = ["tracks", "artists", "albums", "genres", "folders"];
 
 /** 点开「音乐库」时的默认落点。 */
 export const SECTION_ACCUEIL: SectionKey = "tracks";
@@ -68,7 +68,6 @@ export function sectionInfo(cle: SectionKey): LibrarySection {
 export const ONGLETS: LibraryTab[] = [
   { key: "library", labelKey: "nav.library", icon: "material-symbols:library-music-outline-rounded" },
   { key: "years", labelKey: "library.years", icon: "material-symbols:calendar-month-outline-rounded" },
-  { key: "folders", labelKey: "nav.folders", icon: "material-symbols:folder-outline-rounded" },
   { key: "mixes", labelKey: "library.mixes", icon: "material-symbols:shuffle-rounded" },
   { key: "playlists", labelKey: "nav.playlists", icon: "material-symbols:queue-music-rounded" },
 ];
@@ -78,7 +77,7 @@ export const ORDRE_ONGLETS: LibraryTabKey[] = ONGLETS.map((o) => o.key);
 
 /** 年份、Mix、歌单默认不勾：再多几格就又回到拥挤的样子。 */
 export const ONGLETS_PAR_DEFAUT: LibraryTabKey[] = ORDRE_ONGLETS.filter(
-  (c) => c !== "mixes" && c !== "playlists",
+  (c) => c !== "mixes" && c !== "playlists" && c !== "years",
 );
 
 const PAR_ONGLET = new Map(ONGLETS.map((o) => [o.key, o]));
@@ -89,14 +88,15 @@ export function ongletInfo(cle: LibraryTabKey): LibraryTab {
 }
 
 /**
- * 合并前的四个区块键 → 现在的入口。老设置里还是这些键，
- * 读设置时一律折成 `library`，否则用户会看到四个勾了却什么都不控制的开关。
+ * 合并前的区块键 → 现在的入口。老设置里还是这些键，
+ * 读设置时一律折成 `library`，否则用户会看到勾了却什么都不控制的开关。
  */
 const ANCIENS_KEYS: Record<string, LibraryTabKey> = {
   tracks: "library",
   artists: "library",
   albums: "library",
   genres: "library",
+  folders: "library",
 };
 
 /** 一个区块地址。歌单不属于某个库。 */

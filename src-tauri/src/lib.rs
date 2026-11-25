@@ -88,7 +88,7 @@ fn init_logger() {
         // sûr en présence de plusieurs fils d'exécution. On garde alors UTC,
         // qui reste exploitable, plutôt que de renoncer au journal.
         if builder.set_time_offset_to_local().is_err() {
-            eprintln!("Fuseau local indisponible : les horodatages seront en UTC.");
+            eprintln!("Local timezone unavailable; timestamps will be UTC / 本地时区不可用，时间戳将使用 UTC。");
         }
 
         // Symphonia décrit chaque MP3 ouvert en Info (« xing header… ») : des
@@ -127,9 +127,9 @@ fn init_logger() {
 
         install_panic_hook();
 
-        log::info!("Logger initialisé → {}", log_file.display());
+        log::info!("Logger initialized → {}", log_file.display());
     } else {
-        eprintln!("⚠️ Impossible d'initialiser le logger dans {}", log_file.display());
+        eprintln!("⚠️ Failed to initialize logger in {} / 无法初始化日志记录器", log_file.display());
     }
 }
 
@@ -149,7 +149,7 @@ fn install_panic_hook() {
         let location = info
             .location()
             .map(|l| format!("{}:{}", l.file(), l.line()))
-            .unwrap_or_else(|| "emplacement inconnu".to_string());
+            .unwrap_or_else(|| "unknown location".to_string());
 
         // La charge utile est une chaîne dans l'immense majorité des cas.
         let message = info
@@ -157,9 +157,9 @@ fn install_panic_hook() {
             .downcast_ref::<&str>()
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "panique sans message".to_string());
+            .unwrap_or_else(|| "panic without message".to_string());
 
-        log::error!("PANIQUE à {location} — {message}");
+        log::error!("PANIC at {location} — {message}");
         previous(info);
     }));
 }
@@ -390,7 +390,7 @@ fn focus_existing_window(app: &tauri::AppHandle, args: Vec<String>, _cwd: String
 
     // On itère TOUTES les fenêtres au lieu de chercher "main" en dur
     let windows = app.webview_windows();
-    eprintln!("   Windows trouvées : {}", windows.len());
+    eprintln!("   Windows found: {}", windows.len());
 
     for (label, window) in windows {
         let is_min = window.is_minimized().unwrap_or(false);
@@ -445,10 +445,10 @@ pub async fn run() {
     // existe. Un panic ici ne laisse aucune trace — ni message, ni journal.
     let app_state: AppState = match AppState::new(&database_url).await {
         Ok(state) => state,
-        Err(error) => crate::helper::fatal::fatal(
-            "GrassMusic — impossible de démarrer",
-            &crate::helper::fatal::explain_migration(&error),
-        ),
+        Err(error) => {
+            let (title, message) = crate::helper::fatal::explain_startup_error(&error);
+            crate::helper::fatal::fatal(&title, &message);
+        }
     };
 
     // ─── CONFIGURATION ENV LINUX ─────────────────────────────────

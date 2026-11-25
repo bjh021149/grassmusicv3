@@ -5,10 +5,13 @@ import { queueState } from "#lib/stores/queue/queueState.store";
 import { formatTime } from "#lib/helper/tools/dateTools";
 import CoverImg from "#lib/components/ui/image/CoverImg.svelte";
 import { t } from "#lib/i18n";
+import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
 
 type Variant = "default" | "blur";
 
 let { variant = "default" }: { variant?: Variant } = $props();
+
+let contextMenu = $state<{ x: number; y: number } | null>(null);
 
 let status = $derived($player?.status ?? "idle");
 let currentIndex = $derived($queueState.currentIndex);
@@ -80,7 +83,12 @@ let glowClasses = $derived(
         </div>
 
         <!-- Current track card -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
+            oncontextmenu={(e) => {
+                e.preventDefault();
+                contextMenu = { x: e.clientX, y: e.clientY };
+            }}
             class="group relative flex items-center gap-4 rounded-2xl p-3.5 border
                    transition-all duration-400 hover:shadow-[0_2px_8px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.06)]
                    dark:hover:shadow-[0_4px_20px_rgba(0,0,0,0.4)]
@@ -140,4 +148,13 @@ let glowClasses = $derived(
             </div>
         </div>
     </div>
+
+    {#if contextMenu && currentTrack}
+        <TrackContextMenu
+            track={currentTrack}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            onclose={() => (contextMenu = null)}
+        />
+    {/if}
 {/if}

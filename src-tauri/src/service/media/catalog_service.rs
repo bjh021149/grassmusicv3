@@ -40,6 +40,8 @@ pub struct SongFacts {
 pub fn kind_from_uri(uri: &str) -> &'static str {
     if uri.starts_with("netease://") {
         "netease"
+    } else if uri.starts_with("openlist://") {
+        "openlist"
     } else if uri.starts_with("http://") || uri.starts_with("https://") {
         "other"
     } else {
@@ -100,6 +102,11 @@ pub fn facts_from_netease_song(song: &Value, uri: Option<String>) -> SongFacts {
 ///
 /// 返回 `None` 表示没有歌名，无法构成身份 —— 不写空记录。
 pub async fn upsert_song(pool: &SqlitePool, facts: &SongFacts) -> Result<Option<String>, sqlx::Error> {
+    let mut conn = pool.acquire().await?;
+    upsert_song_conn(&mut *conn, facts).await
+}
+
+pub async fn upsert_song_conn(conn: &mut sqlx::SqliteConnection, facts: &SongFacts) -> Result<Option<String>, sqlx::Error> {
     if facts.name.trim().is_empty() {
         return Ok(None);
     }
@@ -108,8 +115,8 @@ pub async fn upsert_song(pool: &SqlitePool, facts: &SongFacts) -> Result<Option<
         None
     } else {
         let id = media_id::singer_id(&facts.singer_name);
-        MetadataRepository::upsert(
-            pool,
+        MetadataRepository::upsert_conn(
+            &mut *conn,
             &MediaMetadataUpsert {
                 media_id: id.clone(),
                 r#type: MediaKind::Singer.as_str().to_string(),
@@ -127,8 +134,8 @@ pub async fn upsert_song(pool: &SqlitePool, facts: &SongFacts) -> Result<Option<
         None
     } else {
         let id = media_id::album_id(&facts.album_name, &facts.singer_name);
-        MetadataRepository::upsert(
-            pool,
+        MetadataRepository::upsert_conn(
+            &mut *conn,
             &MediaMetadataUpsert {
                 media_id: id.clone(),
                 r#type: MediaKind::Album.as_str().to_string(),
@@ -145,8 +152,8 @@ pub async fn upsert_song(pool: &SqlitePool, facts: &SongFacts) -> Result<Option<
     };
 
     let song_id = media_id::song_id(&facts.name, &facts.album_name, &facts.singer_name);
-    MetadataRepository::upsert(
-        pool,
+    MetadataRepository::upsert_conn(
+        &mut *conn,
         &MediaMetadataUpsert {
             media_id: song_id.clone(),
             r#type: MediaKind::Song.as_str().to_string(),
@@ -165,8 +172,8 @@ pub async fn upsert_song(pool: &SqlitePool, facts: &SongFacts) -> Result<Option<
     .await?;
 
     if let Some(uri) = facts.uri.as_deref().filter(|u| !u.trim().is_empty()) {
-        VersionRepository::add(
-            pool,
+        VersionRepository::add_conn(
+            &mut *conn,
             &MediaVersionUpsert {
                 media_id: song_id.clone(),
                 uri: uri.to_string(),
@@ -378,5 +385,46 @@ mod tests {
     fn missing_publish_time_is_none() {
         assert_eq!(facts_from_netease_song(&song(None), None).year, None);
         assert_eq!(facts_from_netease_song(&song(Some(0)), None).year, None);
+    }
+
+    #[tokio::test]
+    async fn local_and_openlist_same_song_generate_different_versions() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./SQL/").run(&pool).await.unwrap();
+
+        let local_facts = SongFacts {
+            name: "可爱女人".into(),
+            album_name: "JAY".into(),
+            singer_name: "周杰伦".into(),
+            uri: Some(r"E:\2000.周杰伦.JAY\01.可爱女人.flac".into()),
+            kind: Some("local".into()),
+            format: Some("FLAC".into()),
+            version_label: Some("FLAC".into()),
+            ..Default::default()
+        };
+        let openlist_facts = SongFacts {
+            name: "可爱女人".into(),
+            album_name: "JAY".into(),
+            singer_name: "周杰伦".into(),
+            uri: Some("openlist://sync/2000.周杰伦.JAY/01.可爱女人.flac".into()),
+            kind: Some("openlist".into()),
+            format: Some("FLAC".into()),
+            version_label: Some("FLAC".into()),
+            ..Default::default()
+        };
+
+        let media_id1 = upsert_song(&pool, &local_facts).await.unwrap();
+        let media_id2 = upsert_song(&pool, &openlist_facts).await.unwrap();
+
+        // 统一媒体目录：相同歌曲生成同一个 media_id
+        assert_eq!(media_id1, media_id2);
+        let mid = media_id1.expect("media_id must be generated");
+
+        // 但在 version 表中登记为 2 条不同 version 记录（local 与 openlist）
+        let versions = VersionRepository::list_for(&pool, &mid).await.unwrap();
+        assert_eq!(versions.len(), 2);
+        let kinds: Vec<String> = versions.into_iter().map(|v| v.kind).collect();
+        assert!(kinds.contains(&"local".to_string()));
+        assert!(kinds.contains(&"openlist".to_string()));
     }
 }

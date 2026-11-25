@@ -63,7 +63,7 @@ impl AppState {
             .pragma("temp_store", "MEMORY");
         let pool: sqlx::Pool<sqlx::Sqlite> = SqlitePool::connect_with(options).await?;
 
-        log::debug!("PRAGMAs SQLite configurés (WAL + NORMAL + 64MB cache)");
+        log::debug!("SQLite PRAGMAs configured (WAL + NORMAL + 64MB cache)");
 
         // ═══════════════════════════════════════════════════════════════
         // Migrations — Création/mise à jour du schéma
@@ -76,7 +76,7 @@ impl AppState {
 
         sqlx::migrate!("./SQL/").run(&pool).await?;
 
-        log::info!("✅ Migrations terminées avec succès !");
+        log::info!("✅ Database migrations completed successfully / 数据库迁移成功！");
 
         // ═══════════════════════════════════════════════════════════════
         // INDEX — Accélérer les requêtes fréquentes
@@ -152,7 +152,7 @@ impl AppState {
             }
         }
 
-        log::debug!("Index SQLite créés/vérifiés");
+        log::debug!("SQLite indexes created/verified / SQLite 索引创建并验证完成");
 
         // Après les index, et non avant : il recompte les pistes de chaque
         // artiste, ce qui sans `idx_lt_library_artist` prenait 2,7 s.
@@ -161,7 +161,15 @@ impl AppState {
         // ne retrouverait plus les albums déjà en base. Idempotent et muet
         // quand il n'y a rien à faire.
         if let Err(e) = crate::service::library::album_merge::consolidate(&pool).await {
-            log::error!("⚠️ Rassemblement des albums : {e}");
+            log::error!("⚠️ Album consolidation / 专辑合并整理: {e}");
+        }
+
+        if let Err(e) = deduplicate_album_tracks(&pool).await {
+            log::warn!("⚠️ Album track deduplication warning: {e}");
+        }
+
+        if let Err(e) = cleanup_duplicate_liked_tracks(&pool).await {
+            log::warn!("⚠️ Liked track deduplication warning: {e}");
         }
 
         Ok(Self {
@@ -170,6 +178,153 @@ impl AppState {
             batch: Arc::new(BatchRegistry::default()),
         })
     }
+}
+
+/// 同一专辑中跨来源（如本地 + OpenList）重复添加的音轨去重，保留单条 track 并把所有来源统一登记为 version
+async fn deduplicate_album_tracks(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct DupPair {
+        dup_id: String,
+        dup_path: String,
+        keep_id: String,
+        keep_path: String,
+    }
+
+    let pairs: Vec<DupPair> = sqlx::query_as::<_, DupPair>(
+        r#"
+        SELECT lt1.id AS dup_id, lf1.path AS dup_path,
+               lt2.id AS keep_id, lf2.path AS keep_path
+        FROM library_tracks lt1
+        JOIN library_files lf1 ON lf1.id = lt1.file_id
+        JOIN library_tracks lt2 ON lt1.library_album_id = lt2.library_album_id AND lt1.id <> lt2.id AND lt1.rowid > lt2.rowid
+        JOIN library_files lf2 ON lf2.id = lt2.file_id
+        WHERE (
+            (lt1.track_number IS NOT NULL AND lt1.disc_number = lt2.disc_number AND lt1.track_number = lt2.track_number)
+            OR lt1.title_normalized = lt2.title_normalized
+        )
+        "#
+    )
+    .fetch_all(pool)
+    .await?;
+
+    if pairs.is_empty() {
+        return Ok(());
+    }
+
+    log::info!("正在整理专辑中重复音轨，生成 version 记录: 发现 {} 组重复", pairs.len());
+
+    for p in pairs {
+        let _ = crate::service::media::catalog_service::ensure_for_path(pool, &p.dup_path).await;
+        let _ = crate::service::media::catalog_service::ensure_for_path(pool, &p.keep_path).await;
+
+        let keep_is_remote = crate::core::remote::is_openlist(&p.keep_path) || crate::core::remote::is_netease(&p.keep_path);
+        let dup_is_local = !crate::core::remote::is_openlist(&p.dup_path) && !crate::core::remote::is_netease(&p.dup_path);
+
+        if keep_is_remote && dup_is_local {
+            let file_id: Option<String> = sqlx::query_scalar("SELECT id FROM library_files WHERE path = ?")
+                .bind(&p.dup_path)
+                .fetch_optional(pool)
+                .await?;
+            let cache_id: Option<i64> = sqlx::query_scalar("SELECT id FROM library_cache WHERE path = ?")
+                .bind(&p.dup_path)
+                .fetch_optional(pool)
+                .await?;
+            if let (Some(fid), Some(cid)) = (file_id, cache_id) {
+                let _ = sqlx::query("UPDATE library_tracks SET file_id = ?, cache_id = ? WHERE id = ?")
+                    .bind(fid)
+                    .bind(cid)
+                    .bind(&p.keep_id)
+                    .execute(pool)
+                    .await;
+            }
+        }
+
+        let _ = sqlx::query("DELETE FROM library_tracks WHERE id = ?")
+            .bind(&p.dup_id)
+            .execute(pool)
+            .await;
+    }
+
+    let _ = sqlx::query(
+        r#"
+        UPDATE library_albums
+        SET total_tracks = (
+            SELECT COUNT(*) FROM library_tracks WHERE library_tracks.library_album_id = library_albums.id
+        )
+        "#
+    )
+    .execute(pool)
+    .await;
+
+    Ok(())
+}
+
+/// 清理 track_liked 表中因同步或多来源产生的重复收藏条目（例如同一首歌既有 netease:// 又有 openlist://）
+async fn cleanup_duplicate_liked_tracks(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    // 1. 基于 version 表的 media_id 关联清理：如果同一首歌已经有其它记录（如 netease://）在 track_liked 里，删除 openlist:// 重复行
+    let done = sqlx::query(
+        r#"
+        DELETE FROM track_liked
+        WHERE path LIKE 'openlist://%'
+          AND EXISTS (
+            SELECT 1 FROM version v_open
+            JOIN version v_alt ON v_open.media_id = v_alt.media_id
+            JOIN track_liked tl2 ON tl2.path = v_alt.uri AND tl2.profil_id = track_liked.profil_id
+            WHERE v_open.uri = track_liked.path AND tl2.path != track_liked.path
+          )
+        "#
+    )
+    .execute(pool)
+    .await;
+    if let Ok(res) = done {
+        if res.rows_affected() > 0 {
+            log::info!("[cleanup_liked] 基于 version 关联删除了 {} 条重复的 openlist 红心记录", res.rows_affected());
+        }
+    }
+
+    // 2. 兜底清理：针对没有 library_cache 的 openlist 孤立重复项，通过歌名/路径比对
+    let openlist_rows: Vec<(i64, i64, String)> = match sqlx::query_as::<_, (i64, i64, String)>(
+        "SELECT id, profil_id, path FROM track_liked WHERE path LIKE 'openlist://%' AND library_cache_id IS NULL"
+    )
+    .fetch_all(pool)
+    .await {
+        Ok(r) => r,
+        Err(_) => Vec::new(),
+    };
+
+    for (row_id, pid, op_path) in openlist_rows {
+        let filename = op_path.rsplit('/').next().unwrap_or(&op_path);
+        let title = filename.rsplit('.').next().map(|ext| &filename[..filename.len().saturating_sub(ext.len() + 1)]).unwrap_or(filename);
+        if title.is_empty() { continue; }
+
+        let has_match: bool = sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT 1 FROM track_liked tl
+            LEFT JOIN library_cache lc ON lc.id = tl.library_cache_id
+            WHERE tl.profil_id = ? AND tl.id != ?
+              AND (
+                lc.title = ?
+                OR tl.path LIKE '%' || ? || '%'
+              )
+            LIMIT 1
+            "#
+        )
+        .bind(pid)
+        .bind(row_id)
+        .bind(title)
+        .bind(title)
+        .fetch_optional(pool)
+        .await
+        .unwrap_or(None)
+        .is_some();
+
+        if has_match {
+            log::info!("[cleanup_liked] 移除重复的 openlist 红心记录 id={}, path={}", row_id, op_path);
+            let _ = sqlx::query("DELETE FROM track_liked WHERE id = ?").bind(row_id).execute(pool).await;
+        }
+    }
+
+    Ok(())
 }
 
 /// Le fichier de base derrière une URL `sqlite:...?mode=rwc`.
@@ -237,10 +392,9 @@ async fn backup_before_migration(pool: &SqlitePool, database_url: &str) {
         .execute(pool)
         .await
     {
-        Ok(_) => log::info!("💾 Base sauvegardée avant migration : {copie}"),
+        Ok(_) => log::info!("💾 Database backed up before migration: {copie} / 迁移前数据库已备份: {copie}"),
         Err(e) => log::error!(
-            "⚠️ Sauvegarde impossible avant migration ({e}) — on continue, \
-             la migration reste transactionnelle"
+            "⚠️ Database backup failed before migration ({e}) — continuing... / 迁移前备份数据库失败 ({e}) — 继续进行"
         ),
     }
 }

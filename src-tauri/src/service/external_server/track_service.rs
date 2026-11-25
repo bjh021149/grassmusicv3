@@ -22,7 +22,9 @@ use crate::service::external_server::sync_service::audio_format;
 const PREBUFFER: u64 = 256 * 1024;
 
 pub fn is_remote(path: &str) -> bool {
-    path.starts_with(crate::core::remote::SCHEME) || crate::core::remote::is_netease(path)
+    path.starts_with(crate::core::remote::SCHEME)
+        || crate::core::remote::is_netease(path)
+        || crate::core::remote::is_openlist(path)
 }
 
 /// `netease://<id>/<titre>` → identifiant chiffré. Rien d'autre ne doit être
@@ -208,9 +210,16 @@ async fn prepare_netease(logical: &str, path: &Path, wait: Wait) -> Result<(), S
     let stream = netease_stream(id).await?;
     let file = stream::cache_dir().join("netease").join(format!("{id}.{}", stream.ext));
     if file.exists() {
-        stream::touch(&file);
-        stream::register(path, file);
-        return Ok(());
+        if let Ok(meta) = file.metadata() {
+            if meta.len() >= 64 * 1024 {
+                stream::touch(&file);
+                stream::register(path, file);
+                return Ok(());
+            } else {
+                log::warn!("Cache Netease incomplet pour {id} ({} octets), re-téléchargement...", meta.len());
+                let _ = std::fs::remove_file(&file);
+            }
+        }
     }
     let dl = download::start(&stream.url, file.clone(), None, |result| {
         if result.is_ok() {
@@ -218,6 +227,52 @@ async fn prepare_netease(logical: &str, path: &Path, wait: Wait) -> Result<(), S
         }
     });
     stream::register(path, file);
+    let (min, timeout) = match wait {
+        Wait::Nothing => return Ok(()),
+        Wait::Start => (512 * 1024, Duration::from_secs(30)),
+        Wait::Whole => (u64::MAX, Duration::from_secs(600)),
+    };
+    tokio::task::spawn_blocking(move || dl.wait_for(min, timeout)).await.map_err(|e| e.to_string())?
+}
+
+async fn prepare_openlist(logical: &str, path: &Path, wait: Wait) -> Result<(), String> {
+    let (real_path_buf, _) = crate::helper::fpl::parse_subtrack_path(logical);
+    let real_path_str = real_path_buf.to_string_lossy();
+    let alist_path = crate::core::remote::openlist_to_alist_path(&real_path_str)
+        .ok_or_else(|| "无效的 OpenList 路径".to_string())?;
+
+    let ext = std::path::Path::new(&alist_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("flac");
+    let hash = format!("{:x}", md5::compute(alist_path.as_bytes()));
+    let file = stream::cache_dir().join("openlist").join(format!("{hash}.{ext}"));
+
+    if file.exists() {
+        if let Ok(meta) = file.metadata() {
+            if meta.len() >= 64 * 1024 {
+                stream::touch(&file);
+                stream::register(path, file.clone());
+                stream::register(&real_path_buf, file);
+                return Ok(());
+            } else {
+                log::warn!("OpenList 缓存不完整 ({alist_path}, {} 字节)，重新获取...", meta.len());
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+    }
+
+    let client = crate::musicapi::commands::alist_client();
+    let stream_url = client.get_file_url(&alist_path).await?;
+    let dl = download::start(&stream_url, file.clone(), None, |result| {
+        if result.is_ok() {
+            tauri::async_runtime::spawn_blocking(stream::prune);
+        }
+    });
+
+    stream::register(path, file.clone());
+    stream::register(&real_path_buf, file);
+
     let (min, timeout) = match wait {
         Wait::Nothing => return Ok(()),
         Wait::Start => (PREBUFFER, Duration::from_secs(30)),
@@ -229,7 +284,29 @@ async fn prepare_netease(logical: &str, path: &Path, wait: Wait) -> Result<(), S
 pub async fn prepare(pool: &SqlitePool, path: &Path, wait: Wait) -> Result<(), String> {
     let Some(logical) = path.to_str() else { return Ok(()) };
     if crate::core::remote::is_netease(logical) {
+        // 如果该网易云歌曲已同步到 OpenList 或本地，优先使用已同步的高保真版本播放
+        if let Ok(Some(alt_uri)) = sqlx::query_scalar::<_, String>(
+            "SELECT v2.uri FROM version v1
+             JOIN version v2 ON v1.media_id = v2.media_id
+             WHERE v1.uri = ? AND (v2.kind = 'openlist' OR v2.kind = 'local' OR v2.uri LIKE 'openlist://%' OR v2.uri NOT LIKE '%://%')
+             ORDER BY CASE WHEN v2.kind = 'local' THEN 1 ELSE 2 END
+             LIMIT 1"
+        )
+        .bind(logical)
+        .fetch_optional(pool)
+        .await {
+            log::info!("Redirecting netease playback for {logical} to local/openlist version: {alt_uri}");
+            if crate::core::remote::is_openlist(&alt_uri) {
+                return prepare_openlist(&alt_uri, path, wait).await;
+            } else if !alt_uri.contains("://") {
+                stream::register(path, std::path::PathBuf::from(&alt_uri));
+                return Ok(());
+            }
+        }
         return prepare_netease(logical, path, wait).await;
+    }
+    if crate::core::remote::is_openlist(logical) {
+        return prepare_openlist(logical, path, wait).await;
     }
     let Some(logical) = path.to_str().filter(|p| is_remote(p)) else { return Ok(()) };
     // Gardé hors ligne : jouable même serveur éteint.

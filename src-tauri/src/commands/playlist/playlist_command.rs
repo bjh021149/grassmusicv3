@@ -86,6 +86,7 @@ pub async fn add_track_liked(
     };
     // 之前在本机取消过 ⇒ 重新点心要清墓碑，否则下次对账会把它当「已取消」跳过。
     crate::musicapi::commands::remember_netease_like(&state.pool, profil_id, &path).await;
+    let _ = crate::service::library::library_service::ensure_track_in_library(&state.pool, &path, Some(profil_id)).await;
     send_feedback(&state, path, Feedback::Star(true));
 
     Ok(track_liked)
@@ -119,6 +120,37 @@ pub async fn remove_track_liked(
     // 网易歌：账号 likelist 里它还在，光删本地行下次对账会长回来 ⇒ 记墓碑，
     // 并尽力通知账号取消（网络失败只记日志）。
     crate::musicapi::commands::forget_netease_like(&state.pool, profil_id, &path).await;
+
+    // 同步取消关联版本（如 openlist / netease）的红心与收藏状态
+    let _ = sqlx::query(
+        "DELETE FROM track_liked
+         WHERE profil_id = ?1
+           AND path IN (
+               SELECT v2.uri FROM version v1
+               JOIN version v2 ON v1.media_id = v2.media_id
+               WHERE v1.uri = ?2
+           )"
+    )
+    .bind(profil_id)
+    .bind(&path)
+    .execute(&state.pool)
+    .await;
+
+    let _ = sqlx::query(
+        "UPDATE library_tracks SET favorite = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE file_id IN (
+             SELECT id FROM library_files
+             WHERE path = ?1
+                OR path IN (
+                    SELECT v2.uri FROM version v1
+                    JOIN version v2 ON v1.media_id = v2.media_id
+                    WHERE v1.uri = ?1
+                )
+         )"
+    )
+    .bind(&path)
+    .execute(&state.pool)
+    .await;
     send_feedback(&state, path, Feedback::Star(false));
 
     Ok(())
@@ -280,7 +312,7 @@ pub async fn set_playlist_pinned(
         .await
         .map_err(|e| format!("set_playlist_pinned: {e}"))?;
     if touchees == 0 {
-        return Err(format!("set_playlist_pinned: playlist {playlist_id} introuvable"));
+        return Err(format!("set_playlist_pinned: playlist {playlist_id} not found / 播放列表未找到"));
     }
     Ok(())
 }
@@ -373,26 +405,28 @@ pub async fn add_track_to_playlist(
     let track_id = if let Some(id) = library_track_id {
         id
     } else if let Some(file_path) = path {
-        // Chercher le track par le chemin du fichier
-        let file = LibraryFilesRepository::find_by_path_any(&state.pool, &file_path)
-            .await
-            .map_err(|e| format!("Failed to find file: {}", e))?
-            .ok_or_else(|| "Fichier non trouvé en bibliothèque".to_string())?;
+        let existing = match LibraryFilesRepository::find_by_path_any(&state.pool, &file_path).await {
+            Ok(Some(file)) => {
+                LibraryTrackRepository::find_by_file_id(&state.pool, &file.id)
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            _ => None,
+        };
 
-        let track = LibraryTrackRepository::find_by_file_id(&state.pool, &file.id)
-            .await
-            .map_err(|e| format!("Failed to find track: {}", e))?
-            .ok_or_else(|| "Track non trouvé en bibliothèque".to_string())?;
-
-        track.id
+        match existing {
+            Some(track) => track.id,
+            None => ensure_track_for_playlist(&state.pool, &file_path).await?,
+        }
     } else {
         return Err("Il faut fournir library_track_id ou path".to_string());
     };
 
-    // Une playlist ne prend que les morceaux de sa source (celle de leur bibliothèque).
+    // Une playlist de serveur ne prend que les morceaux de sa source ; les playlists locales (source = 0) acceptent tout.
     let track_source = LibraryTrackRepository::source_of(&state.pool, &track_id).await.map_err(|e| e.to_string())?;
     let source = PlaylistRepository::source_of(&state.pool, playlist_id).await.map_err(|e| e.to_string())?;
-    if track_source != Some(source) {
+    if source != 0 && track_source.is_some() && track_source != Some(source) {
         return Err("server_playlist_foreign_track".into());
     }
 
@@ -411,6 +445,11 @@ pub async fn add_track_to_playlist(
     send_playlist(&state, playlist_id, Feedback::PlaylistSongs(playlist_id)).await;
 
     Ok(())
+}
+
+/// Garantit qu'un morceau (y compris hors bibliothèque locale, ex. OpenList ou 网易云) existe dans library_tracks.
+async fn ensure_track_for_playlist(pool: &sqlx::SqlitePool, path: &str) -> Result<String, String> {
+    crate::service::library::library_service::ensure_track_in_library(pool, path, None).await
 }
 
 #[tauri::command]

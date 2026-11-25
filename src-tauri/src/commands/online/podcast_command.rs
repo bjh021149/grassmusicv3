@@ -74,7 +74,7 @@ pub async fn set_podcast_pinned(state: State<'_, AppState>, podcast_id: i64, pin
 #[tauri::command]
 pub async fn podcast_subscribe(state: State<'_, AppState>, profil_id: i64, url: String) -> Result<PodcastView, String> {
     let id = podcast_service::subscribe(&state.pool, profil_id, &url).await?;
-    PodcastRepository::find_one(&state.pool, id).await.map_err(db)?.ok_or_else(|| "podcast introuvable".into())
+    PodcastRepository::find_one(&state.pool, id).await.map_err(db)?.ok_or_else(|| "Podcast not found / 未找到播客".into())
 }
 
 #[tauri::command]

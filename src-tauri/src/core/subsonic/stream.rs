@@ -16,7 +16,9 @@ const CACHE_MAX: u64 = 2 * 1024 * 1024 * 1024;
 
 pub fn is_remote(path: &Path) -> bool {
     path.to_str().is_some_and(|p| {
-        p.starts_with(crate::core::remote::SCHEME) || crate::core::remote::is_netease(p)
+        p.starts_with(crate::core::remote::SCHEME)
+            || crate::core::remote::is_netease(p)
+            || crate::core::remote::is_openlist(p)
     })
 }
 

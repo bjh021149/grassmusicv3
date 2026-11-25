@@ -85,6 +85,24 @@ impl TrackLikedRepository {
                 FROM track_liked tl
                 LEFT JOIN library_cache lc ON lc.id = tl.library_cache_id
                 WHERE profil_id = ?1 {}
+                -- 去重：若该 openlist 歌曲已存在其它形式（如 netease）的红心记录，不重复返回
+                AND NOT (
+                    tl.path LIKE 'openlist://%'
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM version v_open
+                            JOIN version v_alt ON v_open.media_id = v_alt.media_id
+                            JOIN track_liked tl2 ON tl2.path = v_alt.uri AND tl2.profil_id = tl.profil_id
+                            WHERE v_open.uri = tl.path AND tl2.path != tl.path
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM track_liked tl2
+                            JOIN library_tracks lt2 ON lt2.file_id IN (SELECT id FROM library_files WHERE path = tl2.path)
+                            JOIN library_tracks lt1 ON lt1.file_id IN (SELECT id FROM library_files WHERE path = tl.path)
+                            WHERE tl2.profil_id = tl.profil_id AND tl2.id != tl.id AND lt2.title_normalized = lt1.title_normalized
+                        )
+                    )
+                )
                 -- 顺序 = 红心顺序（最新在前）：`sort_rank` 小的在前，缺省回落到 id。
                 -- 不再用 created_at：整表同步会让它全部并列，等于没排序。
                 ORDER BY COALESCE(tl.sort_rank, tl.id) ASC, tl.id ASC

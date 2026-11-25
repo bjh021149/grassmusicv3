@@ -136,11 +136,11 @@ pub fn network_player_selected() -> Option<DeviceView> {
 #[tauri::command]
 pub async fn network_player_select(state: State<'_, AppState>, id: Option<String>) -> Result<Option<DeviceView>, String> {
     let device = match &id {
-        Some(id) => Some(found().iter().find(|d| d.id() == id).cloned().ok_or("lecteur inconnu : relancez la recherche")?),
+        Some(id) => Some(found().iter().find(|d| d.id() == id).cloned().ok_or("Unknown player: please retry search / 未知播放设备，请重新搜索")?),
         None => None,
     };
     if device.as_ref().is_some_and(|d| !d.allowed()) {
-        return Err("lecteurs réseau désactivés dans les réglages".into());
+        return Err("Network players disabled in settings / 局域网播放设备已在设置中禁用".into());
     }
 
     // Une seule sortie joue : ce qui joue s'arrête avant le changement.

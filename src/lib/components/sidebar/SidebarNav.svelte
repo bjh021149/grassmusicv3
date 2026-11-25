@@ -41,8 +41,7 @@ const tuiles = $derived.by((): Tuile[] => {
   const id = libraryId;
   // Bibliothèque distante : pas de vue Dossiers.
   const onglets = resolveTabs(readTabs($settingsStore.library_tabs))
-    .filter((o) => o.key !== "playlists")
-    .filter((o) => !($libraryStore.librarySelected?.server_id && o.key === "folders"));
+    .filter((o) => o.key !== "playlists");
 
   // Sans bibliothèque, les sections mènent à l'import ; les playlists restent accessibles.
   if (id == null) {

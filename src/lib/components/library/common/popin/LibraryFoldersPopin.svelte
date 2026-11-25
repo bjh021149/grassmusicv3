@@ -10,6 +10,8 @@
   import { portal } from "#lib/helper/portal";
   import { t, currentLocale } from "#lib/i18n";
   import { shortSince } from "#lib/helper/tools/dateTools";
+  import AddOpenlistFolderPopin from "./AddOpenlistFolderPopin.svelte";
+  import AddLocalFolderPopin from "./AddLocalFolderPopin.svelte";
 
   type LibraryDir = {
     id: string;
@@ -30,6 +32,8 @@
   let dirs: LibraryDir[] = $state([]);
   let loading = $state(true);
   let rescanningId: string | null = $state(null);
+  let localModalOpen = $state(false);
+  let openlistModalOpen = $state(false);
 
   $effect(() => {
     if (open) loadDirs();
@@ -88,9 +92,8 @@
     }
   }
 
-  async function handleAddFolder() {
-    await handleAddDirectory(libraryId);
-    await loadDirs();
+  function handleAddFolder() {
+    localModalOpen = true;
   }
 
   const formatSize = (bytes: number) => readableSize(bytes, $currentLocale);
@@ -175,15 +178,23 @@
           {#each dirs as dir (dir.id)}
             {@const suivi = importIci && imp.directory === dir.path}
             {@const enCours = suivi || rescanningId === dir.id}
+            {@const isOpenlist = dir.path.startsWith('openlist://')}
             <div class="flex items-center gap-3 p-3 rounded-2xl bg-(--rg-creux) border border-(--rg-bd)
                         transition-colors hover:border-(--rg-bd2)">
               <span class="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center
-                           bg-(--rg-gbg) border border-(--rg-gbd) text-(--rg-g)">
-                <Icon icon="material-symbols:folder-outline-rounded" width="20" class="sb-icone" />
+                           {isOpenlist ? 'bg-sky-500/15 border border-sky-500/30 text-sky-500' : 'bg-(--rg-gbg) border border-(--rg-gbd) text-(--rg-g)'}">
+                <Icon icon={isOpenlist ? 'material-symbols:cloud-done-outline-rounded' : 'material-symbols:folder-outline-rounded'} width="20" class="sb-icone" />
               </span>
 
               <div class="flex-1 min-w-0">
-                <p class="text-sm font-bold truncate text-(--rg-tx)">{dir.name}</p>
+                <div class="flex items-center gap-2">
+                  <p class="text-sm font-bold truncate text-(--rg-tx)">{dir.name}</p>
+                  {#if isOpenlist}
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-sky-500/15 text-sky-500">
+                      OpenList
+                    </span>
+                  {/if}
+                </div>
                 <p class="font-mono text-[11px] truncate text-(--rg-mu2)" title={dir.path}>{dir.path}</p>
 
                 <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[11px] font-medium">
@@ -269,15 +280,26 @@
 
     <!-- Pied : même facture que PopinFooter -->
     <div class="shrink-0 flex items-center justify-between gap-3 px-6 py-3.5 border-t border-(--rg-bd) bg-(--rg-creux)">
-      <button
-        type="button"
-        class="flex items-center gap-2 h-10 pl-4 pr-5 rounded-xl cursor-pointer text-sm font-bold transition
-               bg-(--rg-g) text-(--rg-on-g) hover:brightness-110"
-        onclick={handleAddFolder}
-      >
-        <Icon icon="material-symbols:add-rounded" width="18" />
-        {$t('folders_popin.add')}
-      </button>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="flex items-center gap-2 h-10 pl-4 pr-5 rounded-xl cursor-pointer text-sm font-bold transition
+                 bg-(--rg-g) text-(--rg-on-g) hover:brightness-110"
+          onclick={handleAddFolder}
+        >
+          <Icon icon="material-symbols:add-rounded" width="18" />
+          {$t('folders_popin.add')}
+        </button>
+        <button
+          type="button"
+          class="flex items-center gap-2 h-10 px-4 rounded-xl cursor-pointer text-sm font-bold transition
+                 bg-sky-600 text-white hover:bg-sky-500 shadow-xs"
+          onclick={() => openlistModalOpen = true}
+        >
+          <Icon icon="material-symbols:cloud-sync-outline-rounded" width="18" />
+          添加 OpenList 文件夹
+        </button>
+      </div>
       <button
         type="button"
         class="h-10 px-4 rounded-xl cursor-pointer text-sm font-semibold transition-colors
@@ -290,3 +312,11 @@
   </div>
 </div>
 </div>
+
+{#if localModalOpen}
+  <AddLocalFolderPopin bind:open={localModalOpen} {libraryId} onadded={() => loadDirs()} />
+{/if}
+
+{#if openlistModalOpen}
+  <AddOpenlistFolderPopin bind:open={openlistModalOpen} {libraryId} onadded={() => loadDirs()} />
+{/if}

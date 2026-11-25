@@ -37,6 +37,8 @@
   import { readLocal, writeLocal } from "#lib/helper/tools/storage";
   import QualityBadge from "#lib/components/ui/text/QualityBadge.svelte";
   import { formatCourt, trackTier } from "#lib/helper/tools/audioFormatTools";
+  import AddLocalFolderPopin from "#lib/components/library/common/popin/AddLocalFolderPopin.svelte";
+  import AddOpenlistFolderPopin from "#lib/components/library/common/popin/AddOpenlistFolderPopin.svelte";
 
   type DirEntry = {
     name: string; path: string; is_dir: boolean; size: number; extension: string | null;
@@ -66,6 +68,13 @@
   let entries = $state<DirEntry[]>([]);
   let loading = $state(true);
   let currentPath = $state<string | null>(null);
+  let localModalOpen = $state(false);
+  let openlistModalOpen = $state(false);
+
+  async function reloadRootDirs() {
+    const d = await invoke<LibraryDir[]>("get_library_dirs", { libraryId });
+    rootDirs = d ?? [];
+  }
   // Le fil d'Ariane fait foi : un niveau par entrée, avec le chemin exact rendu par le moteur.
   let breadcrumb = $state<{ name: string; path: string }[]>([]);
   let contextMenu = $state<{ x: number; y: number; entry: DirEntry } | null>(null);
@@ -345,6 +354,15 @@
         <SearchField bind:value={recherche} class="flex-1 min-w-40 max-w-72" clearLabel={$t("folders_view.clear")}
                      placeholder={isRoot ? $t("folders_view.filter_dirs").replace("{n}", formatNumber(rootDirs.length)) : $t("folders_view.filter_entries")} />
 
+        {#if isRoot}
+          <button type="button" class="{bouton} shrink-0 text-(--rg-g)" onclick={() => (localModalOpen = true)} title="添加本地文件夹">
+            <Icon icon="material-symbols:add-rounded" width="18" /><span>添加文件夹</span>
+          </button>
+          <button type="button" class="{bouton} shrink-0 text-sky-500" onclick={() => (openlistModalOpen = true)} title="添加 OpenList 文件夹">
+            <Icon icon="material-symbols:cloud-sync-outline-rounded" width="18" /><span class="@max-5xl:hidden">添加 OpenList</span>
+          </button>
+        {/if}
+
         {#if !isRoot && fichiers.length > 0}
           <button type="button" class="{bouton} shrink-0" onclick={playFolder} title={$t("folders_view.play_folder")}>
             <Icon icon="material-symbols:play-arrow-rounded" width="18" class="text-(--rg-g)" /><span class="@max-5xl:hidden">{$t("folders_view.play_folder")}</span>
@@ -432,7 +450,27 @@
               <Icon icon="material-symbols:folder-open-outline-rounded" width="30" />
             </div>
             <h3 class="text-base font-semibold text-(--rg-tx) mb-1.5">{$t("common.no_imported_folder")}</h3>
-            <p class="text-sm text-(--rg-mu) max-w-xs">{$t("common.no_imported_folder_desc")}</p>
+            <p class="text-sm text-(--rg-mu) max-w-xs mb-5">{$t("common.no_imported_folder_desc")}</p>
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                class="flex items-center gap-2 h-10 px-5 rounded-xl cursor-pointer text-sm font-bold transition
+                       bg-(--rg-g) text-(--rg-on-g) hover:brightness-110 shadow-xs"
+                onclick={() => (localModalOpen = true)}
+              >
+                <Icon icon="material-symbols:add-rounded" width="18" />
+                添加本地文件夹
+              </button>
+              <button
+                type="button"
+                class="flex items-center gap-2 h-10 px-4 rounded-xl cursor-pointer text-sm font-bold transition
+                       bg-sky-600 text-white hover:bg-sky-500 shadow-xs"
+                onclick={() => (openlistModalOpen = true)}
+              >
+                <Icon icon="material-symbols:cloud-sync-outline-rounded" width="18" />
+                添加 OpenList 文件夹
+              </button>
+            </div>
           </div>
 
         {:else if isRoot}
@@ -588,4 +626,12 @@
     {libraryId}
     onclose={() => (contextMenu = null)}
   />
+{/if}
+
+{#if localModalOpen}
+  <AddLocalFolderPopin bind:open={localModalOpen} {libraryId} onadded={reloadRootDirs} />
+{/if}
+
+{#if openlistModalOpen}
+  <AddOpenlistFolderPopin bind:open={openlistModalOpen} {libraryId} onadded={reloadRootDirs} />
 {/if}

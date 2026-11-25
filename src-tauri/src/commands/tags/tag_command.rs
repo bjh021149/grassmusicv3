@@ -842,17 +842,17 @@ async fn write_and_resync(
         injector::apply(std::path::Path::new(&target), &edit).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("Tâche d'écriture interrompue : {e}"))??;
+    .map_err(|e| format!("Tag writing task aborted: {e} / 标签写入任务中断: {e}"))??;
 
     let library_file = LibraryFilesRepository::find_by_path_any(&pool, &path)
         .await
-        .map_err(|e| format!("Lecture du fichier en base : {e}"))?
-        .ok_or_else(|| format!("Fichier absent de la bibliothèque : {path}"))?;
+        .map_err(|e| format!("Failed to read file from database: {e} / 读取数据库中文件失败: {e}"))?
+        .ok_or_else(|| format!("File not in library: {path} / 文件不在音乐库中: {path}"))?;
 
     let ctx = create_context(app, &pool);
     save_track_to_library(&ctx, library_file.library_id, None, path)
         .await
-        .map_err(|e| format!("Resynchronisation de la bibliothèque : {e}"))?;
+        .map_err(|e| format!("Library resync failed: {e} / 音乐库重新同步失败: {e}"))?;
 
     Ok(())
 }
@@ -909,8 +909,8 @@ pub async fn write_track_tags(
     // On repart du chemin, seule information dont dispose l'appelant.
     let library_file = LibraryFilesRepository::find_by_path_any(&state.pool, &path)
         .await
-        .map_err(|e| format!("Lecture du fichier en base : {e}"))?
-        .ok_or_else(|| format!("Fichier absent de la bibliothèque : {path}"))?;
+        .map_err(|e| format!("Failed to read file from database: {e} / 读取数据库中文件失败: {e}"))?
+        .ok_or_else(|| format!("File not in library: {path} / 文件不在音乐库中: {path}"))?;
 
     // ─── 3. Rejouer l'import sur ce seul fichier ───
     // `library_dir_id` reste à `None` : l'insertion est un upsert qui renvoie

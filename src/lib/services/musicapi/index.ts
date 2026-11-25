@@ -35,6 +35,19 @@ export interface ParsedLyric {
   meta: string;
 }
 
+export interface LikedOpenlistSyncProgress {
+  running: boolean;
+  total: number;
+  current_index: number;
+  current_title: string;
+  current_artist: string;
+  success_count: number;
+  skipped_count: number;
+  error_count: number;
+  status: 'syncing' | 'waiting_delay' | 'waiting_backoff' | 'completed' | 'cancelled' | 'error' | 'cancelling';
+  message?: string | null;
+}
+
 /** Turn a Uint8Array / number[] into the plain number[] Tauri expects for Vec<u8>. */
 const toBytes = (bytes: Uint8Array | number[]): number[] =>
   bytes instanceof Uint8Array ? Array.from(bytes) : bytes;
@@ -77,6 +90,12 @@ export const musicApi = {
   likedIds: (uid?: number | null) => invoke<number[]>('netease_liked_ids', { uid: uid ?? null }),
   /** Like / unlike a song. */
   setLike: (id: number, like: boolean) => invoke<any>('netease_set_like', { id, like }),
+  /** 收藏或取消收藏网易云歌单 (t: 1: 收藏, 2: 取消收藏). */
+  playlistSubscribe: (id: number, t: 1 | 2) =>
+    invoke<any>('netease_playlist_subscribe', { id, t }),
+  /** 对网易云歌单添加或删除歌曲 (op: 'add' | 'del', pid: 歌单id, tracks: 歌曲id多个用逗号隔开). */
+  playlistManipulateTracks: (op: 'add' | 'del', pid: number, tracks: string) =>
+    invoke<any>('netease_playlist_manipulate_tracks', { op, pid, tracks }),
   /** Mirror the whole Netease likelist into the local "Liked tracks" table (incremental). */
   syncLikedTracks: (profilId: number) =>
     invoke<{ total: number; removed: number }>('netease_sync_liked_tracks', { profilId }),
@@ -137,6 +156,7 @@ export const musicApi = {
   alistLogin: <T = any>() => invoke<T>('alist_login'),
   alistList: <T = any[]>(path: string) => invoke<T>('alist_list_directory', { path }),
   alistFileUrl: (path: string) => invoke<string>('alist_get_file_url', { path }),
+  alistFileInfo: <T = any>(path: string) => invoke<T>('alist_get_file_info', { path }),
   alistSearch: <T = any[]>(keywords: string, path = '/') =>
     invoke<T>('alist_search', { keywords, path }),
   /** Upload bytes as a file into a directory (mirrors Flutter uploadFile). */
@@ -161,6 +181,20 @@ export const musicApi = {
   /** Batch sync; each song reports success/failure independently. */
   flowSyncSongs: <T = any>(neteaseIds: string[], level = 'standard', uploadAssets = true) =>
     invoke<T>('flow_sync_songs', { neteaseIds, level, uploadAssets }),
+
+  // Liked tracks -> Library & OpenList
+  /** Sync all liked tracks to music library. */
+  syncLikedTracksToLibrary: (profilId: number) =>
+    invoke<number>('sync_liked_tracks_to_library', { profilId }),
+  /** Sequentially sync liked tracks to OpenList with rate-limit and risk control protection. */
+  syncLikedTracksToOpenlist: (profilId: number, level = 'standard') =>
+    invoke<void>('sync_liked_tracks_to_openlist', { profilId, level }),
+  /** Cancel active OpenList sync. */
+  cancelLikedOpenlistSync: () =>
+    invoke<void>('cancel_liked_openlist_sync'),
+  /** Get current status of OpenList sync. */
+  getLikedOpenlistSyncStatus: () =>
+    invoke<LikedOpenlistSyncProgress | null>('get_liked_openlist_sync_status'),
 };
 
 export default musicApi;

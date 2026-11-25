@@ -22,7 +22,9 @@ fn split_path(chemin: &str) -> (&str, &str) {
 
 /// Le dossier de l'album pour le fichier donné. Vide si le chemin n'en a pas.
 pub fn album_root(chemin: &str) -> String {
-    let (dossier, _) = split_path(chemin);
+    let (real_path, _) = crate::helper::fpl::parse_subtrack_path(chemin);
+    let chemin_clean = real_path.to_string_lossy();
+    let (dossier, _) = split_path(&chemin_clean);
     if dossier.is_empty() {
         return String::new();
     }

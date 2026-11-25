@@ -146,13 +146,13 @@ async fn load_lyrics(state: &AppState, path: &str) -> Result<Option<LyricsPayloa
     let file_id = find_file_id_by_path(&state.pool, &path)
         .await
         .map_err(|e| format!("DB error : {}", e))?
-        .ok_or_else(|| format!("Fichier introuvable en base : {}", path))?;
+        .ok_or_else(|| format!("File not found in database / 数据库中未找到文件: {path}"))?;
 
     // 2. Lookup track via file_id
     let track = LibraryTrackRepository::find_track_view_by_file_id(&state.pool, &file_id)
         .await
         .map_err(|e| format!("DB error : {}", e))?
-        .ok_or_else(|| format!("Track introuvable pour ce fichier : {}", path))?;
+        .ok_or_else(|| format!("Track not found for this file / 未找到此文件的曲目记录: {path}"))?;
 
     let track_id = track.id.clone();
 
@@ -252,12 +252,12 @@ pub async fn refresh_lyrics(
     let file_id = find_file_id_by_path(&state.pool, &path)
         .await
         .map_err(|e| format!("DB error : {}", e))?
-        .ok_or_else(|| format!("Fichier introuvable en base : {}", path))?;
+        .ok_or_else(|| format!("File not found in database / 数据库中未找到文件: {path}"))?;
 
     let track = LibraryTrackRepository::find_track_view_by_file_id(&state.pool, &file_id)
         .await
         .map_err(|e| format!("DB error : {}", e))?
-        .ok_or_else(|| format!("Track introuvable pour ce fichier : {}", path))?;
+        .ok_or_else(|| format!("Track not found for this file / 未找到此文件的曲目记录: {path}"))?;
 
     LyricsRepository::delete_by_track_id(&state.pool, &track.id)
         .await

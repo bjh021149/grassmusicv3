@@ -287,7 +287,7 @@ pub async fn prepare(pool: &SqlitePool, path: &Path, whole: bool) -> Result<(), 
     if !download::is_episode_path(path) || path.exists() {
         return Ok(());
     }
-    let id = episode_by_path(pool, path).await.ok_or("épisode inconnu")?;
+    let id = episode_by_path(pool, path).await.ok_or("Unknown episode / 未知剧集")?;
     ensure_enabled()?;
     let whole = whole || SettingsRepository::get(pool, PLAY_MODE_KEY).await.ok().flatten().as_deref() == Some("download");
     let dl = start_download(pool, id, path).await?;
@@ -308,7 +308,7 @@ async fn start_download(pool: &SqlitePool, id: i64, path: &Path) -> Result<std::
     if let Some(dl) = download::get(path) {
         return Ok(dl);
     }
-    let ep = PodcastRepository::playable(pool, id).await.map_err(|e| e.to_string())?.ok_or("épisode inconnu")?;
+    let ep = PodcastRepository::playable(pool, id).await.map_err(|e| e.to_string())?.ok_or("Unknown episode / 未知剧集")?;
     let pool = pool.clone();
     Ok(download::start(&ep.audio_url, path.to_path_buf(), ep.duration.map(|d| d as f64), move |result| {
         tauri::async_runtime::spawn(async move {
@@ -323,7 +323,7 @@ async fn start_download(pool: &SqlitePool, id: i64, path: &Path) -> Result<std::
 /// Télécharge un épisode sans l'écouter ; l'interface est prévenue à la fin (`podcast-downloaded`).
 pub async fn download_episode(pool: &SqlitePool, id: i64) -> Result<(), String> {
     ensure_enabled()?;
-    let ep = PodcastRepository::episode(pool, id).await.map_err(|e| e.to_string())?.ok_or("épisode inconnu")?;
+    let ep = PodcastRepository::episode(pool, id).await.map_err(|e| e.to_string())?.ok_or("Unknown episode / 未知剧集")?;
     let path = PathBuf::from(&ep.path);
     if path.exists() {
         return Ok(());
@@ -334,7 +334,7 @@ pub async fn download_episode(pool: &SqlitePool, id: i64) -> Result<(), String> 
 /// Efface le fichier d'un épisode ; il reste dans la liste, prêt à être retéléchargé.
 /// `None` : rien à effacer (pas de fichier, ou téléchargement en cours qu'on laisse finir).
 pub async fn delete_download(pool: &SqlitePool, id: i64) -> Result<Option<u64>, String> {
-    let ep = PodcastRepository::episode(pool, id).await.map_err(|e| e.to_string())?.ok_or("épisode inconnu")?;
+    let ep = PodcastRepository::episode(pool, id).await.map_err(|e| e.to_string())?.ok_or("Unknown episode / 未知剧集")?;
     let Some(file) = ep.file_path else { return Ok(None) };
     if download::get(Path::new(&file)).is_some() {
         return Ok(None);
@@ -343,7 +343,7 @@ pub async fn delete_download(pool: &SqlitePool, id: i64) -> Result<Option<u64>, 
     match std::fs::remove_file(&file) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("fichier non supprimé : {e}")),
+        Err(e) => return Err(format!("Failed to delete file: {e} / 删除文件失败: {e}")),
     }
     if let Some(dir) = Path::new(&file).parent() {
         let _ = std::fs::remove_dir(dir);

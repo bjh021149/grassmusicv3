@@ -43,6 +43,13 @@ pub struct MediaMetadataPayload {
 #[tauri::command]
 pub fn update_media_metadata(payload: MediaMetadataPayload) {
     let cover_url: Option<String> = payload.cover_path.as_deref().and_then(cover_to_url);
+    log::info!(
+        "update_media_metadata command: title='{}', artist={:?}, cover_in={:?}, cover_resolved={:?}",
+        payload.title,
+        payload.artist,
+        payload.cover_path,
+        cover_url
+    );
 
     media_controls::set_metadata(
         &payload.title,
@@ -53,29 +60,11 @@ pub fn update_media_metadata(payload: MediaMetadataPayload) {
     );
 }
 
-/// Convertit l'entrée cover en URL utilisable par souvlaki/SMTC.
-/// Stratégie cross-OS uniforme :
-/// - URL distante (`http://`, `https://`) : passe telle quelle.
-/// - Chemin fichier sous `covers/` : transformé en `http://127.0.0.1:port/cover/...`
-///   via le serveur HTTP local démarré au moment de l'init SMTC. Évite le
-///   piège Windows SMTC qui rejette `file://` (HRESULT 0x800700A1) faute de
-///   capability `internetClient` en contexte unpackaged. Bonus : marche
-///   identique sur Linux/macOS, un seul code path.
-/// - Data URI base64 / `asset://` / `blob:` / chemin hors `covers/` /
-///   chemin relatif / vide → `None` (SMTC affichera l'icône de l'app à la
-///   place, plutôt qu'un crash).
+/// Convertit l'entrée cover en URL HTTP locale utilisable par souvlaki/SMTC.
+/// Gère les URLs distantes, les URIs base64 (`data:image/...`), les URIs asset://,
+/// les fichiers sous `covers/` et les fichiers locaux sur disque.
 fn cover_to_url(path: &str) -> Option<String> {
-    let path = path.trim();
-    if path.is_empty() {
-        return None;
-    }
-    if path.starts_with("http://") || path.starts_with("https://") {
-        return Some(path.to_string());
-    }
-    if path.starts_with("data:") || path.starts_with("asset:") || path.starts_with("blob:") {
-        return None;
-    }
-    media_controls::cover_url_for_path(path)
+    media_controls::resolve_cover_url(path)
 }
 
 #[derive(Debug, Deserialize)]

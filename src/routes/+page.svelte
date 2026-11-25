@@ -94,9 +94,9 @@ function addMusic() {
 
     {#if accueilVide && distante}
       <HomeRemoteWelcome library={distante} />
-    {:else if accueilVide && !neteasePret}
+    {:else if accueilVide}
       <HomeWelcome />
-    {:else if !accueilVide}
+    {:else}
       <HomeResume onajouter={addMusic} {libraryId} ancreRecents={montrerRecents} />
     {/if}
 

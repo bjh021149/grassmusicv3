@@ -27,6 +27,10 @@ import PlayerLyricLine from "./PlayerLyricLine.svelte";
 import LikeButton from "#lib/components/player/LikeButton.svelte";
 import PlaybackSpeedButton from "./PlaybackSpeedButton.svelte";
 import ChaptersButton from "./ChaptersButton.svelte";
+import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
+
+let contextMenu = $state<{ x: number; y: number } | null>(null);
+
 import { chapters, chapterAt } from "#lib/stores/podcast/chapters.store";
 
 const audioFile = $derived($player?.audioFile);
@@ -68,6 +72,19 @@ $effect(() => {
   });
 });
 
+const currentContextTrack = $derived(hasTrack ? {
+  id: lieu?.library_track_id,
+  path: $player?.pathFile,
+  title: trackTitle,
+  artist: audioTags?.artist,
+  album: audioTags?.album,
+  duration: duration,
+  cover: coverSrc,
+  album_id: lieu?.library_album_id,
+  artist_id: lieu?.artist_id,
+  library_id: lieu?.library_id,
+} : null);
+
 function handleSeek(percent: number) {
   if (duration) playerService.seekTo((percent / 100) * duration);
 }
@@ -104,11 +121,35 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
     {#if $radioPlayer.station}
       <RadioPlayerBar {ib} {gros} />
     {:else}
+    <!-- 歌词层：相对整个播放控制框（.lecteur）绝对居中，不随左侧歌名/歌手宽度变化而偏移 -->
     <div
-      class="flex items-stretch gap-7 max-[1250px]:gap-5 h-23 pl-2 pr-5
+      class="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 z-0
+             flex items-center justify-center max-lg:hidden
+             w-[min(42rem,calc(100%-40rem))]"
+    >
+      <PlayerLyricLine />
+    </div>
+
+    <!-- 歌词与按钮之间的模糊间隔层：悬浮时盖上来，把居中歌词磨虚。 -->
+    <div class="pointer-events-none absolute inset-y-1.5 left-[19.5rem] right-1.5 z-[1] max-lg:hidden
+                opacity-0 group-hover/lecteur:opacity-100 group-focus-within/lecteur:opacity-100 transition-opacity duration-200
+                group-hover/lecteur:backdrop-blur-[3px] group-focus-within/lecteur:backdrop-blur-[3px]
+                bg-(--lc-survol)/40 rounded-[14px]" aria-hidden="true"></div>
+
+    <div
+      class="relative z-10 flex items-stretch gap-7 max-[1250px]:gap-5 h-23 pl-2 pr-5
              max-lg:flex-col max-lg:h-auto max-lg:py-3 max-lg:gap-y-2"
     >
-      <div class="shrink-0 max-w-[24rem] min-w-0 flex items-center gap-4">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="shrink-0 max-w-[19rem] max-lg:max-w-full min-w-0 flex items-center gap-3.5"
+        oncontextmenu={(e) => {
+          if (hasTrack) {
+            e.preventDefault();
+            contextMenu = { x: e.clientX, y: e.clientY };
+          }
+        }}
+      >
         {#if hasTrack}
           <div class="relative shrink-0 group/cover">
             <div class="lecteur-pochette w-19 h-19 rounded-xl overflow-hidden">
@@ -129,15 +170,16 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
               <Icon icon="material-symbols-light:open-in-full-rounded" width="14" />
             </button>
           </div>
-          <div class="min-w-0 flex flex-col gap-0.75 leading-tight">
-            {@render info(trackTitle, "text-[17px] font-bold tracking-[-0.01em] text-(--lc-tx)", trackLink(lieu))}
-            <span class="flex items-center gap-1 min-w-0 text-sm font-medium text-(--lc-tx2) whitespace-nowrap">
-              {#if audioTags?.artist}{@render info(audioTags.artist, "text-(--lc-acc) shrink-0 max-w-[75%]", artistLink(lieu))}{/if}
-              {#if audioTags?.album}
-                <span class="shrink-0 text-(--lc-mu)">·</span>
-                {@render info(audioTags.album, "text-(--lc-mu)", albumLink(lieu))}
-              {/if}
-            </span>
+          <!-- 歌名与歌手各自独立容器与弹性宽度，外部容器随最长一行自适应（受 max-w 封顶，不相互挤压） -->
+          <div class="w-fit max-w-full min-w-0 flex flex-col gap-0.75 leading-tight">
+            <div class="w-fit max-w-full min-w-0 flex">
+              {@render info(trackTitle, "text-[17px] font-bold tracking-[-0.01em] text-(--lc-tx)", trackLink(lieu))}
+            </div>
+            {#if audioTags?.artist}
+              <div class="w-fit max-w-full min-w-0 flex">
+                {@render info(audioTags.artist, "text-sm font-medium text-(--lc-acc)", artistLink(lieu))}
+              </div>
+            {/if}
             {#if listeChapitres.length}
               {@const i = chapterAt(listeChapitres, jsPosition)}
               {#if i >= 0}
@@ -147,15 +189,20 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
                   <span class="truncate">{listeChapitres[i].title || $t("podcasts.chapter_untitled").replace("{n}", String(i + 1))}</span>
                 </button>
               {/if}
-            {/if}
-            {#if annee}
-              {@const cible = yearLink(lieu, annee)}
-              {#if cible}
-                <button type="button" class="self-start text-xs font-medium tabular-nums text-(--lc-mu) cursor-pointer hover:text-(--lc-tx2) hover:underline underline-offset-3"
-                        title={$t("player.year_albums").replace("{y}", annee)} onclick={() => goto(cible)}>{annee}</button>
-              {:else}
-                <span class="text-xs font-medium tabular-nums text-(--lc-mu)">{annee}</span>
-              {/if}
+            {:else if audioTags?.album || annee}
+              <div class="w-fit max-w-full min-w-0 flex items-center gap-1 text-xs text-(--lc-mu) whitespace-nowrap">
+                {#if audioTags?.album}{@render info(audioTags.album, "text-(--lc-mu)", albumLink(lieu))}{/if}
+                {#if audioTags?.album && annee}<span class="shrink-0">·</span>{/if}
+                {#if annee}
+                  {@const cible = yearLink(lieu, annee)}
+                  {#if cible}
+                    <button type="button" class="shrink-0 font-medium tabular-nums text-(--lc-mu) cursor-pointer hover:text-(--lc-tx2) hover:underline underline-offset-3"
+                            title={$t("player.year_albums").replace("{y}", annee)} onclick={() => goto(cible)}>{annee}</button>
+                  {:else}
+                    <span class="shrink-0 font-medium tabular-nums text-(--lc-mu)">{annee}</span>
+                  {/if}
+                {/if}
+              </div>
             {/if}
           </div>
         {:else}
@@ -166,20 +213,8 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
         {/if}
       </div>
 
-      <!-- 剩余空间：封面/标题是独立一块，歌词在这里动态居中 -->
+      <!-- 右侧控制层：悬浮才出现，盖在居中歌词上。 -->
       <div class="relative flex-1 min-w-0 flex items-center max-lg:w-full">
-        <!-- 歌词层：铺满这块空间，压在按钮下面。 -->
-        <div class="absolute inset-0 z-0 flex items-center justify-center pointer-events-none max-lg:hidden">
-          <PlayerLyricLine />
-        </div>
-
-      <!-- 歌词与按钮之间的模糊间隔层：悬浮时盖上来，把歌词磨虚。 -->
-      <div class="absolute inset-0 z-[1] pointer-events-none max-lg:hidden
-                  opacity-0 group-hover/lecteur:opacity-100 group-focus-within/lecteur:opacity-100 transition-opacity duration-200
-                  group-hover/lecteur:backdrop-blur-[3px] group-focus-within/lecteur:backdrop-blur-[3px]
-                  bg-(--lc-survol)/40 rounded-[14px]" aria-hidden="true"></div>
-
-        <!-- 控制层：悬浮才出现，整块盖在歌词上。 -->
         <div class="relative z-10 w-full flex items-center gap-7 max-[1250px]:gap-5
                     max-lg:opacity-100 max-lg:pointer-events-auto
                     opacity-0 pointer-events-none transition-opacity duration-200
@@ -252,3 +287,12 @@ const gros = "w-11 h-11 shrink-0 flex items-center justify-center rounded-full c
     {/if}
   </div>
 </div>
+
+{#if contextMenu && currentContextTrack}
+  <TrackContextMenu
+    track={currentContextTrack}
+    x={contextMenu.x}
+    y={contextMenu.y}
+    onclose={() => (contextMenu = null)}
+  />
+{/if}

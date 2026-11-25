@@ -41,6 +41,8 @@ pub struct AudioPlayer {
     volume: Arc<AtomicU8>, // 0..100
     selected_device: Arc<Mutex<Option<String>>>,
     seek_position: Arc<AtomicU64>,
+    subtrack_start: Arc<AtomicU64>,
+    subtrack_end: Arc<AtomicU64>,
 }
 
 impl AudioPlayer {
@@ -55,6 +57,8 @@ impl AudioPlayer {
             volume: Arc::new(AtomicU8::new(80)),
             selected_device: Arc::new(Mutex::new(None)),
             seek_position: Arc::new(AtomicU64::new(u64::MAX)),
+            subtrack_start: Arc::new(AtomicU64::new(0.0_f64.to_bits())),
+            subtrack_end: Arc::new(AtomicU64::new(f64::MAX.to_bits())),
         }
     }
 
@@ -72,7 +76,13 @@ impl AudioPlayer {
         // N'écrit que seek_position (signal pour le decoder thread).
         // Ne PAS écrire current_position ici — la Phase 6 le dérivera
         // de current_position_frames une fois le decoder thread mis à jour.
-        self.seek_position.store(position_seconds.to_bits(), Ordering::Relaxed);
+        let st_start = f64::from_bits(self.subtrack_start.load(Ordering::Relaxed));
+        let st_end = f64::from_bits(self.subtrack_end.load(Ordering::Relaxed));
+        let mut target = st_start + position_seconds;
+        if st_end < f64::MAX && target > st_end {
+            target = st_end;
+        }
+        self.seek_position.store(target.to_bits(), Ordering::Relaxed);
     }
 
     pub fn pause(&self) {
@@ -155,6 +165,17 @@ impl AudioPlayer {
 
         log::debug!("🎵 Fichier sélectionné : {:?}", file_path);
 
+        let (actual_file_path, subtrack) = crate::helper::fpl::parse_subtrack_path(&file_path.to_string_lossy());
+        if let Some(ref st) = subtrack {
+            self.subtrack_start.store(st.start_seconds.to_bits(), Ordering::Relaxed);
+            self.subtrack_end.store(st.end_seconds.unwrap_or(f64::MAX).to_bits(), Ordering::Relaxed);
+            self.seek_position.store(st.start_seconds.to_bits(), Ordering::Relaxed);
+        } else {
+            self.subtrack_start.store(0.0_f64.to_bits(), Ordering::Relaxed);
+            self.subtrack_end.store(f64::MAX.to_bits(), Ordering::Relaxed);
+            self.seek_position.store(u64::MAX, Ordering::Relaxed);
+        }
+
         self.is_stopped.store(false, Ordering::SeqCst);
         self.is_stream_alive.store(true, Ordering::SeqCst);
 
@@ -167,10 +188,9 @@ impl AudioPlayer {
         let total_duration_clone: Arc<AtomicU64> = self.total_duration.clone();
         let volume_clone: Arc<AtomicU8> = self.volume.clone();
         let seek_position_clone: Arc<AtomicU64> = self.seek_position.clone();
+        let subtrack_start_clone: Arc<AtomicU64> = self.subtrack_start.clone();
+        let subtrack_end_clone: Arc<AtomicU64> = self.subtrack_end.clone();
         let selected_device_name = self.get_selected_device_name();
-
-        // Reset seek position pour le nouveau fichier
-        self.seek_position.store(u64::MAX, Ordering::Relaxed);
 
         // Copies pour le garde-fou : ces trois-là partent dans le fil, et il
         // faut pouvoir rattraper son échec depuis l'extérieur.
@@ -181,7 +201,7 @@ impl AudioPlayer {
         std::thread::spawn(move || {
             if let Err(e) = Self::play_file_thread(
                 app_handle,
-                file_path,
+                actual_file_path,
                 is_paused_clone,
                 is_playing_clone,
                 is_stopped_clone,
@@ -191,6 +211,8 @@ impl AudioPlayer {
                 volume_clone,
                 selected_device_name,
                 seek_position_clone,
+                subtrack_start_clone,
+                subtrack_end_clone,
             ) {
                 log::error!("❌ Erreur lecture fichier: {}", e);
 
@@ -230,6 +252,8 @@ impl AudioPlayer {
         volume: Arc<AtomicU8>,
         selected_device_name: Option<String>,
         seek_position: Arc<AtomicU64>,
+        subtrack_start: Arc<AtomicU64>,
+        subtrack_end: Arc<AtomicU64>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Court-circuit DSF/DFF : Symphonia ne sait pas lire DSD,
         // on dispatche vers notre pipeline maison (audio_decoder::dsd).
@@ -423,9 +447,16 @@ impl AudioPlayer {
             let file = remote_file.as_deref().unwrap_or(&file_path);
             total_secs = crate::core::podcast::download::get(file).and_then(|d| d.duration_hint);
         }
-        if let Some(secs) = total_secs {
-            total_duration.store(secs.to_bits(), Ordering::Relaxed);
-            log::debug!("🕒 Durée totale détectée : {:.2} secondes", secs);
+        let st_start = f64::from_bits(subtrack_start.load(Ordering::Relaxed));
+        let st_end = f64::from_bits(subtrack_end.load(Ordering::Relaxed));
+        if st_end < f64::MAX {
+            let slice_secs = (st_end - st_start).max(0.0);
+            total_duration.store(slice_secs.to_bits(), Ordering::Relaxed);
+            log::debug!("🕒 CD分轨切片时长 : {:.2} 秒 (区间 [{:.2}, {:.2}))", slice_secs, st_start, st_end);
+        } else if let Some(secs) = total_secs {
+            let slice_secs = (secs - st_start).max(0.0);
+            total_duration.store(slice_secs.to_bits(), Ordering::Relaxed);
+            log::debug!("🕒 Durée totale détectée : {:.2} secondes", slice_secs);
         } else {
             log::debug!("⚠️ Impossible de déterminer la durée totale");
         }
@@ -980,7 +1011,8 @@ impl AudioPlayer {
                 // 3. Position frontend : maj immédiate pour que la UI ne
                 //    revienne pas en arrière le temps que CPAL re-store.
                 current_position_frames.store(new_frames, Ordering::Release);
-                let new_pos_secs = new_frames as f64 / output_sample_rate as f64;
+                let st_start = f64::from_bits(subtrack_start.load(Ordering::Relaxed));
+                let new_pos_secs = (new_frames as f64 / output_sample_rate as f64 - st_start).max(0.0);
                 current_position.store(new_pos_secs.to_bits(), Ordering::Relaxed);
 
                 // 4. Seek flush : signal à CPAL → drain ring + fade-in.
@@ -1025,7 +1057,15 @@ impl AudioPlayer {
             // Mise à jour de la position pour le frontend (10x par seconde)
             let frames: usize = current_position_frames.load(Ordering::Relaxed);
             let new_pos: f64 = frames as f64 / output_sample_rate as f64;
-            current_position.store(new_pos.to_bits(), Ordering::Relaxed);
+            let st_start = f64::from_bits(subtrack_start.load(Ordering::Relaxed));
+            let st_end = f64::from_bits(subtrack_end.load(Ordering::Relaxed));
+            let rel_pos = (new_pos - st_start).max(0.0);
+            current_position.store(rel_pos.to_bits(), Ordering::Relaxed);
+
+            if st_end < f64::MAX && new_pos >= st_end {
+                log::debug!("🏁 CD分轨播放到达终点 {:.2}s，准备切下一首", st_end);
+                is_end = true;
+            }
 
             // ─── PROMOTION : enchaînement sans blanc ───
             // Le curseur a atteint la fin du morceau, mais son audio est encore

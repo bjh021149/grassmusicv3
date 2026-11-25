@@ -89,8 +89,46 @@ impl AlistClient {
     /// Get the (time-limited) raw playable URL for a file.
     pub async fn get_file_url(&self, path: &str) -> Result<String, String> {
         let v = self.post_auth("/api/fs/get", json!({ "path": path })).await?;
-        v.pointer("/data/raw_url").and_then(|u| u.as_str()).map(|s| s.to_string())
-            .ok_or("响应缺少 raw_url".into())
+        let raw = v.pointer("/data/raw_url").and_then(|u| u.as_str())
+            .ok_or_else(|| "响应缺少 raw_url".to_string())?;
+        if raw.starts_with('/') {
+            Ok(format!("{}{}", self.base(), raw))
+        } else {
+            Ok(raw.to_string())
+        }
+    }
+
+    /// Get file metadata via AList `/api/fs/get`. Returns `data` object.
+    pub async fn get_file_info(&self, path: &str) -> Result<Value, String> {
+        let v = self.post_auth("/api/fs/get", json!({ "path": path })).await?;
+        v.pointer("/data").cloned().ok_or_else(|| "响应缺少 data 字段".to_string())
+    }
+
+    /// Fetch full file bytes via `/api/fs/get` raw_url.
+    pub async fn fetch_file_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let url = self.get_file_url(path).await?;
+        let mut req = self.http.get(&url);
+        if let Some(token) = self.auth() {
+            req = req.header("Authorization", token);
+        }
+        let resp = req.send().await.map_err(|e| format!("下载文件失败: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载文件返回状态码: {}", resp.status()));
+        }
+        let bytes = resp.bytes().await.map_err(|e| format!("读取文件内容失败: {e}"))?;
+        Ok(bytes.to_vec())
+    }
+
+    /// Fetch byte range via `/api/fs/get` raw_url.
+    pub async fn fetch_file_range(&self, path: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
+        let url = self.get_file_url(path).await?;
+        let mut req = self.http.get(&url).header("Range", format!("bytes={start}-{end}"));
+        if let Some(token) = self.auth() {
+            req = req.header("Authorization", token);
+        }
+        let resp = req.send().await.map_err(|e| format!("读取文件范围失败: {e}"))?;
+        let bytes = resp.bytes().await.map_err(|e| format!("读取文件内容失败: {e}"))?;
+        Ok(bytes.to_vec())
     }
 
     /// Upload a file to a directory:

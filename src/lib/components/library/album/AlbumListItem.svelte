@@ -71,14 +71,14 @@ async function loadAlbumTracks() {
     use:preload={() => preloadAlbumData(libraryId, album.id)}
 >
     <!-- Ombre resserrée : `content-visibility` de la carte coupe ce qui dépasse sur les côtés. -->
-    <div class="relative aspect-square rounded-[10px] overflow-hidden bg-(--rg-s2) shadow-[0_12px_18px_-10px_rgba(0,0,0,0.35)] dark:shadow-[0_12px_20px_-10px_rgba(0,0,0,0.7)]
+    <div class="squircle-cover relative aspect-square rounded-[10px] overflow-hidden bg-(--rg-s2) shadow-[0_12px_18px_-10px_rgba(0,0,0,0.35)] dark:shadow-[0_12px_20px_-10px_rgba(0,0,0,0.7)]
 ">
         {#if album.cover_url}
             <CoverImg path={album.cover_url} alt={album.title} size="2x" class="w-full h-full object-cover" />
         {:else}
             <!-- Pas de pochette : hachures et invitation à la récupérer. -->
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-(--rg-mu)
-                        bg-[repeating-linear-gradient(135deg,var(--rg-s2)_0_10px,var(--rg-carte)_10px_20px)] shadow-[inset_0_0_0_1px_var(--rg-bd)] rounded-[10px]">
+                        bg-[repeating-linear-gradient(135deg,var(--rg-s2)_0_10px,var(--rg-carte)_10px_20px)] shadow-[inset_0_0_0_1px_var(--rg-bd)] squircle-cover rounded-[10px]">
                 <Icon icon="material-symbols:image-search-rounded" width="28" />
                 {$t("albums_view.missing_cover")}
             </div>
@@ -88,7 +88,7 @@ async function loadAlbumTracks() {
 
         {#if selection.active}
             <!-- Cadre posé par-dessus l'image : un anneau extérieur serait coupé par la carte. -->
-            {#if isSelected}<span class="absolute inset-0 z-2 rounded-[10px] ring-3 ring-inset ring-(--rg-g) pointer-events-none"></span>{/if}
+            {#if isSelected}<span class="squircle-cover absolute inset-0 z-2 rounded-[10px] ring-3 ring-inset ring-(--rg-g) pointer-events-none"></span>{/if}
             <SelectionCheck coche={isSelected} surImage class="absolute left-2 top-2 z-3" />
         {:else}
             {#if hiRes}

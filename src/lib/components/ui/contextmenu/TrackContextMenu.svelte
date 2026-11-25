@@ -18,6 +18,7 @@
   import { canWriteTags } from "#lib/services/tags/tagEditor.service";
   import EditTagsPopin from "#lib/components/library/common/popin/EditTagsPopin.svelte";
   import { isOutsideLibrary } from "#lib/mapper/library/mapTrackOutsideLibrary";
+  import { musicApi } from "#lib/services/musicapi";
 
   type Props = {
     track: TrackLike & { id?: string | number | null; artist_id?: string | null; library_artist_id?: string | null; album_id?: string | null };
@@ -47,6 +48,74 @@
 
   let showPlaylistSub = $state(false);
   let isLiked = $derived(track.path ? $liked.paths.has(track.path) : false);
+
+  type MediaVersion = {
+    id: number;
+    media_id: string;
+    uri: string;
+    kind: string;
+    format?: string | null;
+    bitrate?: number | null;
+    sample_rate?: number | null;
+    size?: number | null;
+    version_label?: string | null;
+    is_primary: number;
+  };
+
+  let versions = $state<MediaVersion[]>([]);
+  let showVersionsSub = $state(false);
+
+  $effect(() => {
+    const p = track.path;
+    if (!p) {
+      versions = [];
+      return;
+    }
+    invoke<MediaVersion[]>('catalog_versions_for_path', { path: p })
+      .then((res) => {
+        versions = res || [];
+      })
+      .catch(() => {
+        versions = [];
+      });
+  });
+
+  function versionKindLabel(kind: string): string {
+    switch (kind) {
+      case 'local':
+        return '本地';
+      case 'openlist':
+        return 'OpenList';
+      case 'netease':
+        return '网易云';
+      default:
+        return kind;
+    }
+  }
+
+  function versionKindIcon(kind: string): string {
+    switch (kind) {
+      case 'local':
+        return 'lucide:hard-drive';
+      case 'openlist':
+        return 'lucide:cloud';
+      case 'netease':
+        return 'lucide:globe';
+      default:
+        return 'lucide:music';
+    }
+  }
+
+  function handlePlayVersion(v: MediaVersion) {
+    if (!v.uri) return;
+    handlePlayTrack(v.uri);
+    toasts.push({
+      type: "info",
+      title: "切换版本播放",
+      message: `${versionKindLabel(v.kind)} · ${v.format ?? v.version_label ?? ""}`,
+    });
+    onclose();
+  }
 
   // Le backend seul sait quels conteneurs il sait réécrire : on lui demande
   // plutôt que de dupliquer une liste d'extensions qui divergerait.
@@ -174,6 +243,85 @@
     onclose();
   }
 
+  type CloudPlaylist = {
+    id: number;
+    kind: string;
+    remote_id: string | null;
+    name: string;
+    track_count: number;
+    extra?: string | null;
+  };
+
+  let cloudPlaylists = $state<CloudPlaylist[]>([]);
+
+  $effect(() => {
+    if (showPlaylistSub) {
+      musicApi.playlistSources("netease")
+        .then((res: any) => {
+          const list = Array.isArray(res?.sources) ? res.sources : [];
+          cloudPlaylists = list.filter((p: CloudPlaylist) => {
+            try {
+              return JSON.parse(p.extra ?? "{}")?.specialType !== 5;
+            } catch {
+              return true;
+            }
+          });
+        })
+        .catch(() => {
+          cloudPlaylists = [];
+        });
+    }
+  });
+
+  function getNeteaseTrackId(): string | null {
+    if (track.path && track.path.startsWith("netease://")) {
+      const m = track.path.match(/^netease:\/\/(\d+)/);
+      if (m) return m[1];
+    }
+    if (typeof track.id === "number" && track.id > 0) {
+      return String(track.id);
+    }
+    if (typeof track.id === "string" && /^\d+$/.test(track.id)) {
+      return track.id;
+    }
+    for (const v of versions) {
+      if (v.kind === "netease" || (v.uri && v.uri.startsWith("netease://"))) {
+        const m = v.uri.match(/^netease:\/\/(\d+)/);
+        if (m) return m[1];
+      }
+    }
+    return null;
+  }
+
+  async function handleAddToCloudPlaylist(cp: CloudPlaylist) {
+    const neteaseId = getNeteaseTrackId();
+    if (!neteaseId) {
+      toasts.push({
+        type: "error",
+        title: "无法添加到云歌单",
+        message: "当前歌曲未关联网易云歌曲ID",
+      });
+      return;
+    }
+    if (!cp.remote_id) return;
+    try {
+      await musicApi.playlistManipulateTracks("add", Number(cp.remote_id), neteaseId);
+      toasts.push({
+        type: "success",
+        title: "已添加到网易云歌单",
+        message: cp.name,
+      });
+      onclose();
+    } catch (e: any) {
+      console.error("handleAddToCloudPlaylist failed:", e);
+      toasts.push({
+        type: "error",
+        title: "添加失败",
+        message: typeof e === "string" ? e : (e?.message ?? "添加歌曲到云歌单失败"),
+      });
+    }
+  }
+
   function handleViewTrack() {
     if (libraryId && track.id && !isOutsideLibrary(track.id)) goto(`/library/${libraryId}/tracks/${track.id}`);
     onclose();
@@ -264,6 +412,47 @@
     {$t(isLiked ? 'actions.like_remove' : 'actions.like_add')}
   </button>
 
+  <!-- 多版本切换（当存在本地、OpenList 等不同版本记录时） -->
+  {#if versions.length > 1}
+    <div class="h-px mx-2 my-1 bg-(--rg-bd) dark:bg-white/8"></div>
+    <button
+      class="w-full flex items-center justify-between px-3.5 py-2 text-sm text-left cursor-pointer
+             text-(--rg-tx) hover:bg-(--rg-s2) dark:hover:bg-[#252b28] transition-colors"
+      onclick={() => (showVersionsSub = !showVersionsSub)}
+    >
+      <span class="flex items-center gap-2.5">
+        <Icon icon="lucide:layers" width="14" class="opacity-60 text-emerald-500" />
+        <span>版本 ({versions.length})</span>
+      </span>
+      <Icon icon={showVersionsSub ? "lucide:chevron-down" : "lucide:chevron-right"} width="12" class="opacity-40" />
+    </button>
+
+    {#if showVersionsSub}
+      <div class="border-t border-(--rg-bd) dark:border-white/6 bg-(--rg-hover) max-h-48 overflow-y-auto">
+        {#each versions as v, idx (v.id ?? idx)}
+          {@const isCurrent = v.uri === track.path}
+          <button
+            type="button"
+            class="w-full flex items-center gap-2.5 px-3.5 py-2 text-[12px] text-left cursor-pointer
+                   text-(--rg-tx2) hover:bg-(--rg-s2) dark:hover:bg-[#252b28] transition-colors"
+            onclick={() => handlePlayVersion(v)}
+          >
+            <Icon icon={versionKindIcon(v.kind)} width="13" class={isCurrent ? "text-emerald-500" : "opacity-60"} />
+            <span class="truncate flex-1">
+              <span class="font-semibold">{versionKindLabel(v.kind)}</span>
+              {#if v.format || v.version_label}
+                <span class="opacity-70 text-[11px] ml-1">({v.format ?? v.version_label})</span>
+              {/if}
+            </span>
+            {#if isCurrent}
+              <Icon icon="lucide:check" width="12" class="text-emerald-500 shrink-0" />
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  {/if}
+
   <!-- Ajouter à une playlist -->
   {#if showAddToPlaylist}
   <button
@@ -311,6 +500,26 @@
                   style="color: {pl.color ?? '#22c55e'};" class="opacity-70" />
             <span class="truncate">{pl.name}</span>
             <span class="ml-auto text-[10px] text-(--rg-mu2)">{pl.track_count}</span>
+          </button>
+        {/each}
+      {/if}
+
+      {#if cloudPlaylists.length > 0}
+        <div class="h-px mx-2 my-1 bg-(--rg-bd) dark:bg-white/8"></div>
+        <div class="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-(--rg-mu) flex items-center gap-1.5">
+          <Icon icon="material-symbols:cloud-outline-rounded" width="12" />
+          <span>网易云歌单</span>
+        </div>
+        {#each cloudPlaylists as cp (cp.id)}
+          <button
+            type="button"
+            class="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-left cursor-pointer
+                   text-(--rg-tx2) hover:bg-(--rg-s2) dark:hover:bg-[#252b28] transition-colors"
+            onclick={() => handleAddToCloudPlaylist(cp)}
+          >
+            <Icon icon="material-symbols:library-music-rounded" width="13" class="text-rose-500 opacity-80" />
+            <span class="truncate">{cp.name}</span>
+            <span class="ml-auto text-[10px] text-(--rg-mu2)">{cp.track_count}</span>
           </button>
         {/each}
       {/if}

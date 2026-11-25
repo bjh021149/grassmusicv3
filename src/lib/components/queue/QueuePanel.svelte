@@ -11,6 +11,9 @@ import { t, currentLocale } from "#lib/i18n";
 import CloudMark from "#lib/components/ui/status/CloudMark.svelte";
 import PodcastQueueList from "#lib/components/queue/PodcastQueueList.svelte";
 import { podcastQueue } from "#lib/stores/podcast/podcastQueue.store";
+import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
+
+let contextMenu = $state<{ track: any; x: number; y: number } | null>(null);
 
 function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") closeQueuePanel();
@@ -281,6 +284,10 @@ function handleRelease() {
         {#each visibles as queueTrack, i (queueTrack.queueId)}
           <div
             data-qi={i}
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              contextMenu = { track: queueTrack, x: e.clientX, y: e.clientY };
+            }}
             class="group relative flex items-center gap-3
                    rounded-xl p-2.5
                    transition-all duration-300 ease-out
@@ -350,12 +357,29 @@ function handleRelease() {
             </div>
 
             <!-- Actions -->
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex shrink-0 items-center gap-1.5">
               <span class="w-10 text-right text-[11px] font-semibold tabular-nums
                            text-neutral-300 dark:text-neutral-600
                            transition-opacity duration-200 group-hover:opacity-0">
                 {formatTime(queueTrack.duration ?? 0)}
               </span>
+              <button
+                type="button"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  contextMenu = { track: queueTrack, x: r.left, y: r.bottom };
+                }}
+                class="flex h-7 w-7 items-center justify-center
+                       rounded-lg
+                       opacity-0 group-hover:opacity-100
+                       bg-neutral-100 dark:bg-white/6
+                       hover:bg-neutral-200 dark:hover:bg-white/12
+                       transition-all duration-200 cursor-pointer"
+                title="更多操作"
+              >
+                <Icon icon="mynaui:dots-vertical" width="14" height="14" />
+              </button>
               <button
                 type="button"
                 onclick={() => queueState.removeTrack(queueTrack.queueId)}
@@ -427,3 +451,19 @@ function handleRelease() {
     {/if}
   </div>
 </aside>
+
+{#if contextMenu}
+  <TrackContextMenu
+    track={contextMenu.track}
+    x={contextMenu.x}
+    y={contextMenu.y}
+    showDelete={true}
+    deleteLabel={$t("queue_panel.remove")}
+    ondelete={() => {
+      if (contextMenu?.track?.queueId) {
+        queueState.removeTrack(contextMenu.track.queueId);
+      }
+    }}
+    onclose={() => (contextMenu = null)}
+  />
+{/if}

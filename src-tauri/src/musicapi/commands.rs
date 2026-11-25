@@ -5,8 +5,9 @@
 use super::config::{self, MusicApiConfig};
 use super::{alist, lyric, metadata, netease};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::entity::library::library_cache::LibraryCacheCreate;
 use crate::entity::playlist::playlist_source::PlaylistSourceUpsert;
@@ -54,6 +55,11 @@ fn clients() -> Arc<Clients> {
 /// son URL CDN au moment où le lecteur l'ouvre (et pas seulement à la recherche).
 pub fn netease_client() -> netease::NeteaseClient {
     clients().netease.clone()
+}
+
+/// Client partagé OpenList / AList pour la bibliothèque et la lecture
+pub fn alist_client() -> alist::AlistClient {
+    clients().alist.clone()
 }
 
 /// Generate a 64-char lowercase hex id (two UUID v4 joined, no dashes).
@@ -356,6 +362,8 @@ async fn mirror_liked_song(
             .await
             .map_err(|e| format!("track_liked rank: {e}"))?;
     }
+    // 把收藏的歌曲加入到音乐库 (library_files + library_tracks)
+    let _ = crate::service::library::library_service::ensure_track_in_library(pool, &path, Some(profil_id)).await;
     Ok(path)
 }
 
@@ -570,6 +578,82 @@ pub async fn netease_sync_playlists(
         .await
         .map_err(|e| format!("playlist_sources list: {e}"))?;
     Ok(json!({ "synced": count, "sources": all }))
+}
+
+/// 收藏或取消收藏网易云歌单（`/playlist/subscribe`）。
+/// `t`: 1 为收藏，2 为取消收藏。
+/// `id`: 歌单 id。
+#[tauri::command]
+pub async fn netease_playlist_subscribe(
+    state: State<'_, AppState>,
+    id: u64,
+    t: i32,
+) -> Result<Value, String> {
+    let res = clients().netease.playlist_subscribe(id, t).await?;
+
+    let rid = id.to_string();
+    if t == 2 {
+        // 取消收藏：从本地统一目录移除
+        let _ = PlaylistSourceRepository::delete_by_remote(&state.pool, PLAYLIST_KIND_NETEASE, &rid).await;
+    } else if t == 1 {
+        // 收藏：从云端拉取歌单元数据并登记进本地统一目录
+        if let Ok(detail_val) = clients().netease.playlist_detail(&rid).await {
+            if let Some(p) = detail_val.get("playlist") {
+                let name = p.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                if !name.is_empty() {
+                    let track_count = p.get("trackCount").and_then(|x| x.as_u64()).unwrap_or(0) as i64;
+                    let data = PlaylistSourceUpsert {
+                        kind: PLAYLIST_KIND_NETEASE.to_string(),
+                        remote_id: Some(rid),
+                        name,
+                        description: p.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                        cover_url: p.get("coverImgUrl").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                        track_count,
+                        extra: Some(p.to_string()),
+                    };
+                    let _ = PlaylistSourceRepository::upsert_remote(&state.pool, &data).await;
+                }
+            }
+        }
+    }
+
+    Ok(res)
+}
+
+/// 对网易云歌单添加或删除歌曲（`/playlist/tracks`）。
+/// `op`: "add" 为增加单曲，"del" 为删除。
+/// `pid`: 歌单 id。
+/// `tracks`: 歌曲 id，可多个，用逗号隔开。
+#[tauri::command]
+pub async fn netease_playlist_manipulate_tracks(
+    state: State<'_, AppState>,
+    op: String,
+    pid: u64,
+    tracks: String,
+) -> Result<Value, String> {
+    let res = clients().netease.playlist_tracks(&op, pid, &tracks).await?;
+
+    // 操作成功后，清空本地对该歌单已缓存的 tracks，使下一次读取自动重新拉取最新列表
+    let rid = pid.to_string();
+    if let Ok(Some(source)) = PlaylistSourceRepository::find_by_remote(&state.pool, PLAYLIST_KIND_NETEASE, &rid).await {
+        let _ = PlaylistSourceRepository::clear_tracks(&state.pool, source.id).await;
+        // 如果能够拉到最新歌单详情，顺带更新 trackCount 与 extra
+        if let Ok(detail_val) = clients().netease.playlist_detail(&rid).await {
+            if let Some(p) = detail_val.get("playlist") {
+                let track_count = p.get("trackCount").and_then(|x| x.as_u64()).unwrap_or(0) as i64;
+                let _ = sqlx::query(
+                    "UPDATE playlist_sources SET track_count = ?, extra = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                )
+                .bind(track_count)
+                .bind(p.to_string())
+                .bind(source.id)
+                .execute(&state.pool)
+                .await;
+            }
+        }
+    }
+
+    Ok(res)
 }
 
 /// List the unified playlist directory. `kind` filters by source when given.
@@ -807,6 +891,11 @@ pub async fn alist_get_file_url(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub async fn alist_get_file_info(path: String) -> Result<Value, String> {
+    clients().alist.get_file_info(&path).await
+}
+
+#[tauri::command]
 pub async fn alist_search(keywords: String, path: String) -> Result<Value, String> {
     clients().alist.search(&keywords, &path).await
 }
@@ -916,6 +1005,349 @@ pub async fn flow_sync_songs(
     let total = results.len();
     let ok = results.iter().filter(|r| r.ok).count();
     Ok(json!({ "total": total, "ok": ok, "failed": total - ok, "results": results }))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Liked tracks -> Library & OpenList sequential sync with anti-risk control
+// ═══════════════════════════════════════════════════════════════════════════
+
+static LIKED_OPENLIST_SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
+static LIKED_OPENLIST_SYNC_CANCEL: AtomicBool = AtomicBool::new(false);
+static LIKED_OPENLIST_SYNC_STATUS: RwLock<Option<LikedOpenlistSyncProgress>> = RwLock::new(None);
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct LikedOpenlistSyncProgress {
+    pub running: bool,
+    pub total: usize,
+    pub current_index: usize,
+    pub current_title: String,
+    pub current_artist: String,
+    pub success_count: usize,
+    pub skipped_count: usize,
+    pub error_count: usize,
+    pub status: String, // "syncing" | "waiting_delay" | "waiting_backoff" | "completed" | "cancelled" | "error" | "cancelling"
+    pub message: Option<String>,
+}
+
+fn emit_liked_openlist_sync_progress(app: &tauri::AppHandle, progress: &LikedOpenlistSyncProgress) {
+    if let Ok(mut guard) = LIKED_OPENLIST_SYNC_STATUS.write() {
+        *guard = Some(progress.clone());
+    }
+    let _ = app.emit("liked_openlist_sync_progress", progress);
+}
+
+fn is_risk_control_error(err: &str) -> bool {
+    let s = err.to_lowercase();
+    s.contains("460") ||
+    s.contains("429") ||
+    s.contains("cheating") ||
+    s.contains("anticheating") ||
+    s.contains("频繁") ||
+    s.contains("风控") ||
+    s.contains("captcha") ||
+    s.contains("验证码") ||
+    s.contains("too many requests") ||
+    s.contains("rate limit")
+}
+
+/// 同步用户所有红心歌曲到音乐库 (library_files + library_tracks)
+#[tauri::command]
+pub async fn sync_liked_tracks_to_library(
+    state: State<'_, AppState>,
+    profil_id: i64,
+) -> Result<usize, String> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT path FROM track_liked WHERE profil_id = ? ORDER BY sort_rank ASC, id DESC"
+    )
+    .bind(profil_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| format!("Query track_liked: {e}"))?;
+
+    let total = paths.len();
+    let mut synced = 0;
+    for path in &paths {
+        if crate::service::library::library_service::ensure_track_in_library(&state.pool, path, Some(profil_id)).await.is_ok() {
+            synced += 1;
+        }
+    }
+    log::info!("[liked_to_library] Synced {}/{} liked tracks to library for profile {}", synced, total, profil_id);
+    Ok(synced)
+}
+
+#[tauri::command]
+pub async fn get_liked_openlist_sync_status() -> Result<Option<LikedOpenlistSyncProgress>, String> {
+    let guard = LIKED_OPENLIST_SYNC_STATUS.read().map_err(|e| e.to_string())?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+pub async fn cancel_liked_openlist_sync() -> Result<(), String> {
+    LIKED_OPENLIST_SYNC_CANCEL.store(true, Ordering::SeqCst);
+    if let Ok(mut guard) = LIKED_OPENLIST_SYNC_STATUS.write() {
+        if let Some(ref mut st) = *guard {
+            st.status = "cancelling".to_string();
+            st.message = Some("正在取消同步...".to_string());
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_liked_tracks_to_openlist(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    profil_id: i64,
+    level: Option<String>,
+) -> Result<(), String> {
+    if LIKED_OPENLIST_SYNC_RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("同步任务已在运行中".to_string());
+    }
+    LIKED_OPENLIST_SYNC_CANCEL.store(false, Ordering::SeqCst);
+
+    let pool = state.pool.clone();
+    let quality_level = level.unwrap_or_else(|| "standard".to_string());
+
+    tauri::async_runtime::spawn(async move {
+        run_liked_openlist_sync_task(app, pool, profil_id, quality_level).await;
+        LIKED_OPENLIST_SYNC_RUNNING.store(false, Ordering::SeqCst);
+    });
+
+    Ok(())
+}
+
+async fn run_liked_openlist_sync_task(
+    app: tauri::AppHandle,
+    pool: sqlx::SqlitePool,
+    profil_id: i64,
+    quality_level: String,
+) {
+    let rows: Vec<(String, Option<i64>)> = match sqlx::query_as::<_, (String, Option<i64>)>(
+        "SELECT path, library_cache_id FROM track_liked WHERE profil_id = ? ORDER BY sort_rank ASC, id DESC"
+    )
+    .bind(profil_id)
+    .fetch_all(&pool)
+    .await {
+        Ok(r) => r,
+        Err(e) => {
+            log::error!("[liked_openlist_sync] Error fetching track_liked: {e}");
+            return;
+        }
+    };
+
+    struct Candidate {
+        netease_id: u64,
+        _path: String,
+        title: String,
+        artist: String,
+    }
+
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut skipped_count = 0;
+
+    for (path, cache_id) in &rows {
+        if !path.starts_with("netease://") {
+            skipped_count += 1;
+            continue;
+        }
+        let Some(nid) = netease_id_from_path(path) else {
+            skipped_count += 1;
+            continue;
+        };
+
+        // Check if version table already has kind = 'openlist' or openlist:// for this song
+        let mid_opt: Option<String> = sqlx::query_scalar("SELECT media_id FROM version WHERE uri = ? LIMIT 1")
+            .bind(path)
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None);
+
+        let mut already_synced = false;
+        if let Some(ref mid) = mid_opt {
+            let has_openlist: bool = sqlx::query_scalar::<_, i64>(
+                "SELECT 1 FROM version WHERE media_id = ? AND (kind = 'openlist' OR uri LIKE 'openlist://%') LIMIT 1"
+            )
+            .bind(mid)
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None)
+            .is_some();
+            if has_openlist {
+                already_synced = true;
+            }
+        }
+
+        if already_synced {
+            skipped_count += 1;
+            continue;
+        }
+
+        let mut title = String::new();
+        let mut artist = String::new();
+        if let Ok(Some(cache)) = LibraryCacheRepository::find_by_path(&pool, path).await {
+            if let Some(t) = cache.title { title = t; }
+            if let Some(a) = cache.artist { artist = a; }
+        } else if let Some(cid) = cache_id {
+            if let Ok(Some(cache)) = sqlx::query_as::<_, crate::entity::library::library_cache::LibraryCache>(
+                "SELECT * FROM library_cache WHERE id = ?"
+            ).bind(cid).fetch_optional(&pool).await {
+                if let Some(t) = cache.title { title = t; }
+                if let Some(a) = cache.artist { artist = a; }
+            }
+        }
+
+        if title.is_empty() {
+            if let Some((_id, name)) = path.strip_prefix("netease://").and_then(|s| s.split_once('/')) {
+                title = urlencoding::decode(name).unwrap_or(std::borrow::Cow::Borrowed(name)).into_owned();
+            } else {
+                title = format!("Song {nid}");
+            }
+        }
+        if artist.is_empty() {
+            artist = "NetEase".to_string();
+        }
+
+        candidates.push(Candidate {
+            netease_id: nid,
+            _path: path.clone(),
+            title,
+            artist,
+        });
+    }
+
+    let total = candidates.len();
+    let mut success_count = 0;
+    let mut error_count = 0;
+
+    let mut progress = LikedOpenlistSyncProgress {
+        running: true,
+        total,
+        current_index: 0,
+        current_title: String::new(),
+        current_artist: String::new(),
+        success_count,
+        skipped_count,
+        error_count,
+        status: if total == 0 { "completed".to_string() } else { "syncing".to_string() },
+        message: if total == 0 { Some("所有红心歌曲均已同步至 OpenList".to_string()) } else { None },
+    };
+    emit_liked_openlist_sync_progress(&app, &progress);
+
+    if total == 0 {
+        return;
+    }
+
+    for (idx, candidate) in candidates.iter().enumerate() {
+        if LIKED_OPENLIST_SYNC_CANCEL.load(Ordering::SeqCst) {
+            progress.running = false;
+            progress.status = "cancelled".to_string();
+            progress.message = Some("用户取消了同步".to_string());
+            emit_liked_openlist_sync_progress(&app, &progress);
+            return;
+        }
+
+        progress.current_index = idx + 1;
+        progress.current_title = candidate.title.clone();
+        progress.current_artist = candidate.artist.clone();
+        progress.status = "syncing".to_string();
+        progress.message = None;
+        emit_liked_openlist_sync_progress(&app, &progress);
+
+        let nid_str = candidate.netease_id.to_string();
+        let sync_res = flow_clients().sync_song(&nid_str, &quality_level, true).await;
+
+        if sync_res.ok {
+            if let Some(audio_asset) = sync_res.assets.iter().find(|a| a.kind == "song" && a.ok) {
+                let openlist_uri = crate::core::remote::alist_to_openlist_uri(&audio_asset.path);
+                let ext = std::path::Path::new(&audio_asset.path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("flac")
+                    .to_uppercase();
+
+                let facts = crate::service::media::catalog_service::SongFacts {
+                    name: sync_res.song_name.clone(),
+                    album_name: sync_res.album.clone(),
+                    singer_name: sync_res.singer.clone(),
+                    year: None,
+                    duration_ms: None,
+                    cover_url: None,
+                    extra: None,
+                    uri: Some(openlist_uri.clone()),
+                    kind: Some("openlist".to_string()),
+                    format: Some(ext.clone()),
+                    bitrate: None,
+                    sample_rate: None,
+                    size: Some(audio_asset.bytes as i64),
+                    source: Some("openlist".to_string()),
+                    version_label: Some(ext.clone()),
+                };
+                let _ = crate::service::media::catalog_service::upsert_song(&pool, &facts).await;
+
+                // Ensure in library_files / library_tracks (favorite is set because its sister NetEase track is in track_liked)
+                let _ = crate::service::library::library_service::ensure_track_in_library(&pool, &openlist_uri, Some(profil_id)).await;
+
+                // Ensure no redundant duplicate openlist entry in track_liked
+                let _ = sqlx::query("DELETE FROM track_liked WHERE profil_id = ? AND path = ?")
+                    .bind(profil_id)
+                    .bind(&openlist_uri)
+                    .execute(&pool)
+                    .await;
+
+                success_count += 1;
+                progress.success_count = success_count;
+            } else {
+                error_count += 1;
+                progress.error_count = error_count;
+            }
+        } else {
+            let err_msg = sync_res.error.unwrap_or_else(|| "未知错误".to_string());
+            log::warn!("[liked_openlist_sync] Failed to sync song {} ({}): {}", candidate.netease_id, candidate.title, err_msg);
+            error_count += 1;
+            progress.error_count = error_count;
+
+            if is_risk_control_error(&err_msg) {
+                log::warn!("[liked_openlist_sync] Risk control detected! Cooling down for 30s...");
+                progress.status = "waiting_backoff".to_string();
+                progress.message = Some(format!("触发网易云风控冷却 (30秒): {}", err_msg));
+                emit_liked_openlist_sync_progress(&app, &progress);
+
+                for _ in 0..150 {
+                    if LIKED_OPENLIST_SYNC_CANCEL.load(Ordering::SeqCst) { break; }
+                    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+                }
+                continue;
+            }
+        }
+
+        // Inter-song delay + jitter (2.5s - 3.5s) to avoid risk control
+        if idx + 1 < total && !LIKED_OPENLIST_SYNC_CANCEL.load(Ordering::SeqCst) {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .subsec_nanos() as u64;
+            let jitter_ms = nanos % 1000;
+            let delay_ms = 2500 + jitter_ms;
+
+            progress.status = "waiting_delay".to_string();
+            emit_liked_openlist_sync_progress(&app, &progress);
+
+            let slices = (delay_ms / 100) as usize;
+            for _ in 0..slices {
+                if LIKED_OPENLIST_SYNC_CANCEL.load(Ordering::SeqCst) { break; }
+                tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+            }
+        }
+    }
+
+    let cancelled = LIKED_OPENLIST_SYNC_CANCEL.load(Ordering::SeqCst);
+    progress.running = false;
+    progress.status = if cancelled { "cancelled".to_string() } else { "completed".to_string() };
+    progress.message = Some(format!(
+        "同步完成：成功 {} 首，跳过 {} 首，失败 {} 首",
+        success_count, skipped_count, error_count
+    ));
+    emit_liked_openlist_sync_progress(&app, &progress);
 }
 
 #[cfg(test)]

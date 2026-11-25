@@ -93,7 +93,7 @@ pub async fn delete_profile(
 ) -> Result<(), String> {
 
     if profil_id == 1 {
-        return Err("Impossible de supprimer le profil administrateur".into());
+        return Err("Cannot delete administrator profile / 无法删除管理员配置文件".into());
     }
 
     let avatar = ProfilRepository::find_profile_by_id(&state.pool, profil_id).await.ok().and_then(|p| p.avatar);

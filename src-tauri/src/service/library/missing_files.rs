@@ -130,15 +130,22 @@ pub async fn relink_renamed(
         let new: Vec<NewFile> = fresh
             .iter()
             .filter_map(|p| {
-                let meta = std::fs::metadata(p).ok()?;
+                let (real_p, _) = crate::helper::fpl::parse_subtrack_path(&p.to_string_lossy());
+                let meta = std::fs::metadata(&real_p).ok()?;
                 Some((p.to_str()?.to_string(), meta.len() as i64, modified_secs(&meta)))
             })
             .collect();
         pair_renames(&missing, &new)
             .into_iter()
-            .filter(|(old, new)| match AudioAnalyser::analyse_for_import(&PathBuf::from(new)) {
-                Ok(audio) => same_track(old, audio.tags.title.as_deref(), audio.tags.artist.as_deref(), Some(audio.duration as f64)),
-                Err(_) => false,
+            .filter(|(old, new)| {
+                let (real_new, subtrack) = crate::helper::fpl::parse_subtrack_path(new);
+                if subtrack.is_some() {
+                    return false;
+                }
+                match AudioAnalyser::analyse_for_import(&real_new) {
+                    Ok(audio) => same_track(old, audio.tags.title.as_deref(), audio.tags.artist.as_deref(), Some(audio.duration as f64)),
+                    Err(_) => false,
+                }
             })
             .collect::<Vec<_>>()
     })
@@ -165,12 +172,22 @@ pub async fn remove_missing_files(
     let known = LibraryFilesRepository::find_paths_by_library(pool, library_id)
         .await
         .map_err(|e| format!("Fichiers connus : {e}"))?;
-    let seen: HashSet<&str> = listed.iter().filter_map(|p| p.to_str()).collect();
+    let seen: HashSet<String> = listed.iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+    let norm_dir = dir.replace('\\', "/");
+    let norm_dir_prefix = format!("{}/", norm_dir.trim_end_matches('/'));
+    let unreadable_norms: Vec<String> = unreadable.iter().map(|u| u.to_string_lossy().replace('\\', "/")).collect();
     let gone: Vec<(String, String)> = known
         .into_iter()
         .filter(|(_, path)| {
-            let p = Path::new(path);
-            p.starts_with(dir) && !seen.contains(path.as_str()) && !unreadable.iter().any(|u| p.starts_with(u))
+            let norm_path = path.replace('\\', "/");
+            let in_dir = norm_path == norm_dir || norm_path.starts_with(&norm_dir_prefix);
+            if !in_dir {
+                return false;
+            }
+            if seen.contains(&norm_path) {
+                return false;
+            }
+            !unreadable_norms.iter().any(|u| norm_path.starts_with(u))
         })
         .collect();
     if gone.is_empty() {

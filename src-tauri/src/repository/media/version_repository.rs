@@ -13,7 +13,12 @@ impl VersionRepository {
     /// 这样即使网易/本地两条链路先后写入，也始终只有一个主版本。
     pub async fn add(pool: &SqlitePool, data: &MediaVersionUpsert) -> Result<MediaVersion, sqlx::Error> {
         let mut tx = pool.begin().await?;
+        let row = Self::add_conn(&mut *tx, data).await?;
+        tx.commit().await?;
+        Ok(row)
+    }
 
+    pub async fn add_conn(conn: &mut sqlx::SqliteConnection, data: &MediaVersionUpsert) -> Result<MediaVersion, sqlx::Error> {
         let row = sqlx::query_as::<_, MediaVersion>(
             r#"
             INSERT INTO "version" (
@@ -43,14 +48,14 @@ impl VersionRepository {
         .bind(data.duration_ms)
         .bind(&data.source)
         .bind(&data.version_label)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
 
         let has_primary = sqlx::query_scalar::<_, i64>(
             "SELECT 1 FROM \"version\" WHERE media_id = ? AND is_primary = 1 LIMIT 1",
         )
         .bind(&data.media_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await?
         .is_some();
 
@@ -58,17 +63,16 @@ impl VersionRepository {
             sqlx::query("UPDATE \"version\" SET is_primary = 0 WHERE media_id = ? AND id <> ?")
                 .bind(&data.media_id)
                 .bind(row.id)
-                .execute(&mut *tx)
+                .execute(&mut *conn)
                 .await?;
             sqlx::query_as::<_, MediaVersion>("UPDATE \"version\" SET is_primary = 1 WHERE id = ? RETURNING *")
                 .bind(row.id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut *conn)
                 .await?
         } else {
             row
         };
 
-        tx.commit().await?;
         Ok(row)
     }
 

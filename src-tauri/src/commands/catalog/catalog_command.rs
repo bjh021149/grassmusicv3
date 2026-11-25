@@ -165,6 +165,23 @@ pub async fn catalog_versions(
 }
 
 #[tauri::command]
+pub async fn catalog_versions_for_path(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<MediaVersion>, String> {
+    if path.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    if let Some(v) = VersionRepository::find_by_uri(&state.pool, &path).await.map_err(|e| format!("version uri: {e}"))? {
+        return VersionRepository::list_for(&state.pool, &v.media_id).await.map_err(|e| format!("versions: {e}"));
+    }
+    if let Some(mid) = crate::service::media::catalog_service::ensure_for_path(&state.pool, &path).await.map_err(|e| format!("ensure: {e}"))? {
+        return VersionRepository::list_for(&state.pool, &mid).await.map_err(|e| format!("versions: {e}"));
+    }
+    Ok(vec![])
+}
+
+#[tauri::command]
 pub async fn catalog_version_set_primary(
     state: State<'_, AppState>,
     id: i64,

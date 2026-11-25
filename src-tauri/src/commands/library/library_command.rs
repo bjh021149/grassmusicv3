@@ -131,10 +131,13 @@ async fn check_dir_available(
     pool: &sqlx::SqlitePool,
     dir: &crate::entity::library::library_dirs::LibraryDir,
 ) -> Option<UnavailableDir> {
+    if crate::core::remote::is_openlist(&dir.path) {
+        return None;
+    }
     if std::path::Path::new(&dir.path).is_dir() {
         return None;
     }
-    log::warn!("📁 Dossier inaccessible, non scanné : {}", dir.path);
+    log::warn!("📁 Inaccessible folder, not scanned / 文件夹不可访问，跳过扫描: {}", dir.path);
     let _ = LibraryDirRepository::mark_unavailable(pool, &dir.id, "unavailable").await;
     Some(UnavailableDir {
         dir_id: dir.id.clone(),
@@ -189,7 +192,7 @@ pub async fn rescan_library(
         .map_err(|e| format!("Failed to get library dirs: {}", e))?;
 
     if dirs.is_empty() {
-        return Err("Aucun dossier enregistré dans cette bibliothèque".to_string());
+        return Err("No folders registered in this library / 当前音乐库未添加任何文件夹".to_string());
     }
 
     let Some(jeton) = IMPORT.start() else { return Err("deja_en_cours".into()) };
@@ -219,11 +222,13 @@ pub async fn rescan_library(
     // Avant le scan, sur toute la bibliothèque (un fichier peut changer de dossier) : renommé ou
     // déplacé, il garde sa piste au lieu d'en recréer une.
     if !jeton.is_cancelled() && !lots.is_empty() {
-        let dirs: Vec<String> = lots.iter().map(|(dir, _)| dir.path.clone()).collect();
-        let listed: Vec<PathBuf> = lots.iter().flat_map(|(_, l)| l.files.iter().cloned()).collect();
-        let unreadable: Vec<PathBuf> = lots.iter().flat_map(|(_, l)| l.unreadable.iter().cloned()).collect();
-        if let Err(e) = crate::service::library::missing_files::relink_renamed(&state.pool, library_id, &dirs, &listed, &unreadable).await {
-            log::warn!("📁 Renommages non suivis : {e}");
+        let local_dirs: Vec<String> = lots.iter().map(|(dir, _)| dir.path.clone()).filter(|d| !crate::core::remote::is_openlist(d)).collect();
+        let listed: Vec<PathBuf> = lots.iter().filter(|(dir, _)| !crate::core::remote::is_openlist(&dir.path)).flat_map(|(_, l)| l.files.iter().cloned()).collect();
+        let unreadable: Vec<PathBuf> = lots.iter().filter(|(dir, _)| !crate::core::remote::is_openlist(&dir.path)).flat_map(|(_, l)| l.unreadable.iter().cloned()).collect();
+        if !local_dirs.is_empty() {
+            if let Err(e) = crate::service::library::missing_files::relink_renamed(&state.pool, library_id, &local_dirs, &listed, &unreadable).await {
+                log::warn!("📁 Renommages non suivis : {e}");
+            }
         }
     }
 
@@ -242,7 +247,7 @@ pub async fn rescan_library(
         match save_files_to_library(app.clone(), &state.pool, library_id, dir.path.clone(), files, Some(&mut progression), &jeton).await {
             Ok(tracks) => all_tracks.extend(tracks),
             Err(e) => {
-                log::error!("Erreur rescan dossier {}: {}", dir.name, e);
+                log::error!("Rescan folder error {}: {}", dir.name, e);
                 continue;
             }
         }
@@ -353,7 +358,7 @@ pub async fn list_directory(
     }
 
     let Some(base) = base else {
-        return Err("Accès refusé : ce dossier n'est pas dans la bibliothèque".to_string());
+        return Err("Access denied: folder is not in library / 访问被拒绝：此文件夹不在音乐库中".to_string());
     };
 
     let path = canonical_path.to_string_lossy().to_string();
@@ -450,6 +455,194 @@ pub async fn list_directory(
     }
 
     Ok(entries)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct LocalFsItem {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct LocalFsListing {
+    pub current_path: String,
+    pub parent_path: Option<String>,
+    pub items: Vec<LocalFsItem>,
+    pub drives: Vec<String>,
+    pub quick_locations: Vec<LocalFsItem>,
+}
+
+#[tauri::command]
+pub async fn list_local_directory(path: Option<String>) -> Result<LocalFsListing, String> {
+    let mut drives = Vec::new();
+    #[cfg(windows)]
+    {
+        for letter in b'A'..=b'Z' {
+            let drive_str = format!("{}:\\", letter as char);
+            if std::path::Path::new(&drive_str).exists() {
+                drives.push(drive_str);
+            }
+        }
+    }
+    if drives.is_empty() {
+        #[cfg(windows)]
+        drives.push("C:\\".to_string());
+        #[cfg(not(windows))]
+        drives.push("/".to_string());
+    }
+
+    let mut quick_locations = Vec::new();
+    if let Some(audio) = dirs::audio_dir() {
+        if audio.exists() {
+            quick_locations.push(LocalFsItem {
+                name: "音乐".to_string(),
+                path: audio.to_string_lossy().to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            });
+        }
+    }
+    if let Some(desktop) = dirs::desktop_dir() {
+        if desktop.exists() {
+            quick_locations.push(LocalFsItem {
+                name: "桌面".to_string(),
+                path: desktop.to_string_lossy().to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            });
+        }
+    }
+    if let Some(doc) = dirs::document_dir() {
+        if doc.exists() {
+            quick_locations.push(LocalFsItem {
+                name: "文档".to_string(),
+                path: doc.to_string_lossy().to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            });
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        if home.exists() {
+            quick_locations.push(LocalFsItem {
+                name: "主目录".to_string(),
+                path: home.to_string_lossy().to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            });
+        }
+    }
+
+    let mut current_path = match path {
+        Some(p) if !p.trim().is_empty() => p.trim().to_string(),
+        _ => {
+            if let Some(audio) = dirs::audio_dir() {
+                if audio.exists() {
+                    audio.to_string_lossy().to_string()
+                } else {
+                    drives.first().cloned().unwrap_or_else(|| "C:\\".to_string())
+                }
+            } else {
+                drives.first().cloned().unwrap_or_else(|| "C:\\".to_string())
+            }
+        }
+    };
+
+    #[cfg(windows)]
+    {
+        if current_path.len() == 2 && current_path.ends_with(':') {
+            current_path.push('\\');
+        }
+    }
+
+    let p = std::path::PathBuf::from(&current_path);
+    if !p.exists() {
+        return Err(format!("路径不存在: {}", current_path));
+    }
+
+    let dir_path = if p.is_file() {
+        p.parent().map(|par| par.to_path_buf()).unwrap_or(p)
+    } else {
+        p
+    };
+    let current_path = dir_path.to_string_lossy().to_string();
+
+    let parent_path = dir_path.parent().and_then(|par| {
+        let s = par.to_string_lossy().to_string();
+        if s.is_empty() || s == current_path {
+            None
+        } else {
+            Some(s)
+        }
+    });
+
+    let mut items = Vec::new();
+    let read_dir = std::fs::read_dir(&dir_path).map_err(|e| format!("无法读取目录: {}", e))?;
+
+    for entry in read_dir.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+
+        let full_path = entry.path().to_string_lossy().to_string();
+        let file_type = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        let is_dir = file_type.is_dir();
+
+        let metadata = entry.metadata().ok();
+        let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified = metadata.and_then(|m| m.modified().ok()).map(|time| {
+            let datetime: chrono::DateTime<chrono::Local> = time.into();
+            datetime.format("%Y-%m-%d %H:%M").to_string()
+        });
+
+        if is_dir {
+            items.push(LocalFsItem {
+                name,
+                path: full_path,
+                is_dir: true,
+                size: 0,
+                modified,
+            });
+        } else {
+            let ext = entry.path().extension().and_then(|e| e.to_str()).map(|s| s.to_lowercase()).unwrap_or_default();
+            if ["cue", "fpl", "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "dsf", "dff", "ape", "alac"].contains(&ext.as_str()) {
+                items.push(LocalFsItem {
+                    name,
+                    path: full_path,
+                    is_dir: false,
+                    size,
+                    modified,
+                });
+            }
+        }
+    }
+
+    items.sort_by(|a, b| {
+        match (a.is_dir, b.is_dir) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        }
+    });
+
+    Ok(LocalFsListing {
+        current_path,
+        parent_path,
+        items,
+        drives,
+        quick_locations,
+    })
 }
 
 #[tauri::command]
@@ -583,7 +776,7 @@ pub fn read_cover_as_base64(path: String) -> Result<String, String> {
 #[tauri::command]
 pub fn resolve_cover_thumbnail(path: String) -> Result<String, String> {
     resolve_thumbnail(&path)
-        .ok_or_else(|| format!("Impossible de générer la miniature pour: {}", path))
+        .ok_or_else(|| format!("Cannot generate thumbnail for: {path} / 无法生成缩略图"))
 }
 
 /// Pochette pré-floutée pour les fonds, générée hors du fil principal.

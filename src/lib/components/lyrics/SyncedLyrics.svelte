@@ -145,8 +145,7 @@
 
 <div class="syl flex flex-col flex-1 min-h-0" class:syl-inline={!mini} class:syl-mini={mini}>
   <div
-    class="flex-1 min-h-0 overflow-y-auto scrollbar-app"
-    class:mini-paroles={mini}
+    class="flex-1 min-h-0 overflow-y-auto {mini ? 'scrollbar-app mini-paroles' : 'scrollbar-none inline-paroles'}"
     bind:this={scrollContainer}
   >
     {#if status === "idle" || !pathFile}
@@ -158,11 +157,11 @@
     {:else if status === "empty"}
       {@render hint("lucide:file-x", mini ? $t("mini.lyrics_empty") : $t("lyrics.empty"))}
     {:else if lines.length > 0}
-      <div class="flex flex-col {mini ? '' : 'gap-0.5'}">
+      <div class="flex flex-col {mini ? '' : 'gap-1'}">
         {#if mini}
           <div class="h-27.5 shrink-0"></div>
         {:else}
-          <div class="h-[18%] shrink-0"></div>
+          <div class="h-[28%] shrink-0"></div>
         {/if}
         {#each lines as line, i (i)}
           <button
@@ -187,7 +186,7 @@
         {#if mini}
           <div class="h-27.5 shrink-0"></div>
         {:else}
-          <div class="h-[55%] shrink-0"></div>
+          <div class="h-[45%] shrink-0"></div>
         {/if}
       </div>
     {:else if plainText}
@@ -226,20 +225,25 @@
     opacity: 0.72;
   }
 
-  /* ── 大播放层：未激活偏灰、激活行用比强调色浅一档的 --lc-acc-soft ── */
+  /* ── 大播放层：上下柔光渐隐、隐藏滚动条、悬停仅微亮文字以免出现框块 ── */
+  .inline-paroles {
+    mask-image: linear-gradient(180deg, transparent, #000 14%, #000 84%, transparent);
+    -webkit-mask-image: linear-gradient(180deg, transparent, #000 14%, #000 84%, transparent);
+  }
   .syl-inline .syl-line {
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 0.25rem;
     border-radius: 0.5rem;
-    font-size: 19px;
-    line-height: 1.375;
+    font-size: 20px;
+    line-height: 1.4;
     font-weight: 600;
     color: var(--lc-mu);
-    transform: scale(0.97);
-    transition: color 0.5s, transform 0.5s;
+    transform-origin: left center;
+    transform: scale(0.96);
+    transition: color 0.4s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
     will-change: color, transform;
   }
   .syl-inline .syl-line:hover {
-    background: var(--lc-survol);
+    color: var(--lc-tx2);
   }
   .syl-inline .syl-line.is-active {
     color: var(--lc-acc-soft);
@@ -248,7 +252,8 @@
   }
   .syl-inline .syl-line.is-past {
     color: var(--lc-mu2);
-    transform: scale(0.93);
+    opacity: 0.78;
+    transform: scale(0.94);
   }
   .syl-inline .syl-tr {
     margin-top: 0.12em;

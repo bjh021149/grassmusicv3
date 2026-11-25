@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use chrono::Utc;
 use rayon::prelude::*;
@@ -84,6 +84,158 @@ pub(crate) fn modified_secs(metadata: &std::fs::Metadata) -> Option<String> {
         .map(|d| d.as_secs().to_string())
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct OpenlistTrack {
+    pub track_number: usize,
+    pub title: String,
+    pub artist: String,
+    pub start: f64,
+    pub end: Option<f64>,
+}
+
+impl OpenlistTrack {
+    pub fn duration(&self) -> f64 {
+        self.end.map(|e| (e - self.start).max(0.0)).unwrap_or(0.0)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OpenlistCdDisc {
+    pub audio_uri: String,
+    pub extension: String,
+    pub album: String,
+    pub artist: String,
+    pub year: Option<String>,
+    pub genre: Option<String>,
+    pub size: i64,
+    pub modified: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub tracks: Vec<OpenlistTrack>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OpenlistFileInfo {
+    pub size: i64,
+    pub modified: Option<String>,
+    pub thumbnail_url: Option<String>,
+}
+
+static OPENLIST_CD_CACHE: OnceLock<RwLock<HashMap<String, OpenlistCdDisc>>> = OnceLock::new();
+static OPENLIST_FILE_CACHE: OnceLock<RwLock<HashMap<String, OpenlistFileInfo>>> = OnceLock::new();
+
+fn openlist_cd_cache() -> &'static RwLock<HashMap<String, OpenlistCdDisc>> {
+    OPENLIST_CD_CACHE.get_or_init(Default::default)
+}
+
+fn openlist_file_cache() -> &'static RwLock<HashMap<String, OpenlistFileInfo>> {
+    OPENLIST_FILE_CACHE.get_or_init(Default::default)
+}
+
+fn parse_openlist_filename(filename: &str) -> (Option<String>, String, Option<u16>) {
+    let mut parts: Vec<&str> = filename.split('.').collect();
+    if parts.len() > 1 {
+        parts.pop();
+    }
+    let stem = parts.join(".");
+    let mut rest = stem.trim();
+    let mut track_no = None;
+
+    if let Some(pos) = rest.find(|c: char| !c.is_ascii_digit()) {
+        if pos > 0 && pos <= 3 {
+            if let Ok(n) = rest[..pos].parse::<u16>() {
+                let sep = &rest[pos..];
+                if sep.starts_with(". ") || sep.starts_with(" - ") || sep.starts_with(' ') || sep.starts_with('.') {
+                    track_no = Some(n);
+                    rest = sep.trim_start_matches(|c: char| c == '.' || c == '-' || c.is_whitespace()).trim();
+                }
+            }
+        }
+    }
+
+    if let Some((art, tit)) = rest.split_once(" - ") {
+        (Some(art.trim().to_string()), tit.trim().to_string(), track_no)
+    } else {
+        (None, rest.to_string(), track_no)
+    }
+}
+
+fn analyse_openlist_file(file_str: &str, _covers_dir: &PathBuf) -> Result<FileAnalysisResult, String> {
+    let (real_file, subtrack) = crate::helper::fpl::parse_subtrack_path(file_str);
+    let real_str = real_file.to_string_lossy().to_string();
+
+    if let Some(st) = subtrack {
+        let disc = openlist_cd_cache().read().ok().and_then(|c| c.get(&real_str).cloned())
+            .ok_or_else(|| format!("OpenList CD disc not found in cache for {}", real_str))?;
+
+        let cd_track = disc.tracks.iter().find(|t| t.track_number == st.track_number)
+            .ok_or_else(|| format!("Subtrack #{} not found in CD", st.track_number))?;
+
+        let duration = cd_track.duration();
+        let filename = format!("{:02}. {}.{}", cd_track.track_number, cd_track.title, disc.extension);
+
+        let mut tags = AudioTags::new();
+        tags.title = Some(cd_track.title.clone());
+        tags.artist = Some(cd_track.artist.clone());
+        tags.album = Some(disc.album.clone());
+        tags.album_artist = if disc.artist.is_empty() { None } else { Some(disc.artist.clone()) };
+        tags.track_number = Some(cd_track.track_number as u16);
+        tags.disc_number = Some(1);
+        tags.year = disc.year.clone();
+        tags.genre = disc.genre.clone();
+
+        let mut audio_file = AudioFile::default();
+        audio_file.path = file_str.to_string();
+        audio_file.duration = duration as f32;
+        audio_file.file_size = disc.size.max(0) as u64;
+        audio_file.audio_format = crate::service::external_server::sync_service::audio_format(Some(&disc.extension));
+        audio_file.tags = tags;
+
+        return Ok(FileAnalysisResult {
+            path: file_str.to_string(),
+            filename,
+            extension: disc.extension.clone(),
+            size: disc.size,
+            file_modified: disc.modified.clone(),
+            audio_file,
+            thumbnail_url: disc.thumbnail_url.clone(),
+        });
+    }
+
+    let meta = openlist_file_cache().read().ok().and_then(|c| c.get(&real_str).cloned())
+        .unwrap_or_default();
+
+    let ext = std::path::Path::new(&real_str).extension()
+        .and_then(|e| e.to_str()).unwrap_or("mp3").to_lowercase();
+    let raw_name = std::path::Path::new(&real_str).file_name()
+        .and_then(|n| n.to_str()).unwrap_or("track").to_string();
+
+    let (artist, title, track_no) = parse_openlist_filename(&raw_name);
+
+    let mut tags = AudioTags::new();
+    tags.title = Some(title.clone());
+    if let Some(art) = artist {
+        tags.artist = Some(art);
+    }
+    tags.track_number = track_no;
+
+    let mut audio_file = AudioFile::default();
+    audio_file.path = file_str.to_string();
+    audio_file.duration = 0.0;
+    audio_file.audio_format = crate::service::external_server::sync_service::audio_format(Some(&ext));
+    audio_file.file_size = meta.size.max(0) as u64;
+    audio_file.tags = tags;
+
+    Ok(FileAnalysisResult {
+        path: file_str.to_string(),
+        filename: raw_name,
+        extension: ext,
+        size: meta.size,
+        file_modified: meta.modified,
+        audio_file,
+        thumbnail_url: meta.thumbnail_url,
+    })
+}
+
 /// Sort de la phase d'analyse d'un fichier.
 enum Etape {
     /// Déjà indexé et inchangé sur le disque : repris de la base (id du fichier).
@@ -99,10 +251,23 @@ fn analyse_or_reuse(
     covers_dir: &PathBuf,
     covers: &FolderCovers,
 ) -> Etape {
-    if let Some((id, Some(en_base))) = file.to_str().and_then(|p| indexes.get(p)) {
-        let sur_disque = std::fs::metadata(file).ok().as_ref().and_then(modified_secs);
-        if sur_disque.as_ref() == Some(en_base) {
-            return Etape::Inchange(id.clone());
+    let file_str = file.to_string_lossy();
+    let (real_path, _) = crate::helper::fpl::parse_subtrack_path(&file_str);
+    if let Some((id, Some(en_base))) = indexes.get(file_str.as_ref()) {
+        if crate::core::remote::is_openlist(&file_str) {
+            let real_str = real_path.to_string_lossy();
+            let cd_mod = openlist_cd_cache().read().ok().and_then(|c| c.get(real_str.as_ref()).and_then(|d| d.modified.clone()));
+            let file_mod = openlist_file_cache().read().ok().and_then(|c| c.get(real_str.as_ref()).and_then(|f| f.modified.clone()));
+            if let Some(m) = cd_mod.or(file_mod) {
+                if en_base == &m {
+                    return Etape::Inchange(id.clone());
+                }
+            }
+        } else {
+            let sur_disque = std::fs::metadata(&real_path).ok().as_ref().and_then(modified_secs);
+            if sur_disque.as_ref() == Some(en_base) {
+                return Etape::Inchange(id.clone());
+            }
         }
     }
     Etape::Analyse(analyse_file_sync(file, covers_dir, covers))
@@ -123,7 +288,75 @@ fn analyse_file_sync(file: &PathBuf, covers_dir: &PathBuf, covers: &FolderCovers
 }
 
 fn analyse_file_inner(file: &PathBuf, covers_dir: &PathBuf, covers: &FolderCovers) -> Result<FileAnalysisResult, String> {
-    let path = file.to_str().ok_or("Invalid UTF-8 path")?.to_string();
+    let file_str = file.to_str().ok_or("Invalid UTF-8 path")?.to_string();
+    if crate::core::remote::is_openlist(&file_str) {
+        return analyse_openlist_file(&file_str, covers_dir);
+    }
+    let (real_file, subtrack) = crate::helper::fpl::parse_subtrack_path(&file_str);
+
+    if let Some(st) = subtrack {
+        let metadata = std::fs::metadata(&real_file).map_err(|e| format!("metadata: {}", e))?;
+        let size = metadata.len() as i64;
+        let file_modified = modified_secs(&metadata);
+
+        let base_audio = AudioAnalyser::analyse_for_import(&real_file).map_err(|e| e.to_string())?;
+
+        let dir = real_file.parent().ok_or("No parent dir for CD")?;
+        let cd = crate::helper::fpl::discover_cd(dir).ok_or("Failed to discover CD")?;
+
+        let cd_track = cd.tracks.iter().find(|t| t.track_number == st.track_number)
+            .ok_or_else(|| format!("Subtrack #{} not found in CD", st.track_number))?;
+
+        let duration = cd_track.duration();
+
+        let thumbnail_url = if let Some(ref cover_path) = cd.cover {
+            if let Ok(cover_bytes) = std::fs::read(cover_path) {
+                thumbnail_saver(covers_dir, &cover_bytes, false).ok()
+            } else {
+                None
+            }
+        } else {
+            match base_audio.tags.attached_images.first() {
+                Some(img) if !img.image_data.is_empty() => thumbnail_saver(covers_dir, &img.image_data, false).ok(),
+                _ => covers.thumbnail(dir, covers_dir),
+            }
+        };
+
+        let ext_str = real_file.extension().and_then(|e| e.to_str()).unwrap_or("flac");
+        let filename = format!("{:02}. {}.{}", cd_track.track_number, cd_track.title, ext_str);
+        let extension = ext_str.to_lowercase();
+
+        let mut tags = base_audio.tags.clone();
+        tags.title = Some(cd_track.title.clone());
+        tags.artist = Some(cd_track.artist.clone());
+        tags.album = Some(cd_track.album.clone());
+        tags.album_artist = if cd.artist.is_empty() { None } else { Some(cd.artist.clone()) };
+        tags.track_number = Some(cd_track.track_number as u16);
+        tags.disc_number = Some(1);
+        if let Some(ref y) = cd.year {
+            tags.year = Some(y.clone());
+        }
+        if let Some(ref g) = cd.genre {
+            tags.genre = Some(g.clone());
+        }
+
+        let mut audio_file = base_audio;
+        audio_file.path = file_str.clone();
+        audio_file.duration = duration as f32;
+        audio_file.tags = tags;
+
+        return Ok(FileAnalysisResult {
+            path: file_str,
+            filename,
+            extension,
+            size,
+            file_modified,
+            audio_file,
+            thumbnail_url,
+        });
+    }
+
+    let path = file_str;
     let filename = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
     let extension = file.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default();
 
@@ -296,8 +529,10 @@ pub async fn save_dir_to_library(
     };
 
     // Avant le scan : un fichier renommé ou déplacé garde sa piste au lieu d'en recréer une.
-    if let Err(e) = crate::service::library::missing_files::relink_renamed(pool_api, library_id, std::slice::from_ref(&directory), &files, &unreadable).await {
-        log::warn!("📁 Renommages de {directory} non suivis : {e}");
+    if !crate::core::remote::is_openlist(&directory) {
+        if let Err(e) = crate::service::library::missing_files::relink_renamed(pool_api, library_id, std::slice::from_ref(&directory), &files, &unreadable).await {
+            log::warn!("📁 Renommages de {directory} non suivis : {e}");
+        }
     }
     let listed = files.clone();
     let tracks = save_files_to_library(app, pool_api, library_id, directory.clone(), files, None, jeton).await?;
@@ -316,12 +551,296 @@ pub struct Listing {
     pub unreadable: Vec<PathBuf>,
 }
 
+async fn list_openlist_files(
+    app: &tauri::AppHandle,
+    library_id: i64,
+    directory: &str,
+) -> Option<Listing> {
+    let root_alist = crate::core::remote::openlist_to_alist_path(directory).unwrap_or_else(|| "/".to_string());
+    let client = crate::musicapi::commands::alist_client();
+    let covers_dir = app.path().resolve("covers", BaseDirectory::AppData).unwrap_or_else(|_| PathBuf::from("covers"));
+
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back(root_alist);
+
+    let mut all_files: Vec<PathBuf> = Vec::new();
+    let mut unreadable: Vec<PathBuf> = Vec::new();
+
+    let audio_exts = [
+        "flac", "wav", "mp3", "m4a", "aac", "ogg", "opus", "dsf", "dff", "ape", "alac", "aiff", "aif"
+    ];
+
+    while let Some(current_dir) = queue.pop_front() {
+        if IMPORT.is_cancel_requested() {
+            return None;
+        }
+
+        let content = match client.list_directory(&current_dir).await {
+            Ok(v) => v,
+            Err(e) => {
+                log::warn!("OpenList 读取目录失败 ({current_dir}): {e}");
+                unreadable.push(PathBuf::from(crate::core::remote::alist_to_openlist_uri(&current_dir)));
+                continue;
+            }
+        };
+
+        let items = content.as_array().cloned().unwrap_or_default();
+        let mut cue_files: Vec<(String, i64, Option<String>)> = Vec::new();
+        let mut fpl_files: Vec<(String, i64, Option<String>)> = Vec::new();
+        let mut image_files: Vec<(String, i64, Option<String>)> = Vec::new();
+        let mut audio_files: Vec<(String, i64, Option<String>)> = Vec::new();
+
+        for item in items {
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let is_dir = item.get("is_dir").and_then(|v| v.as_bool()).unwrap_or(false);
+            let size = item.get("size").and_then(|v| v.as_i64()).unwrap_or(0);
+            let modified = item.get("modified").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+            if is_dir {
+                let sub = format!("{}/{}", current_dir.trim_end_matches('/'), name);
+                queue.push_back(sub);
+            } else {
+                let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                if ext == "cue" {
+                    cue_files.push((name, size, modified));
+                } else if ext == "fpl" {
+                    fpl_files.push((name, size, modified));
+                } else if ["jpg", "jpeg", "png", "webp"].contains(&ext.as_str()) {
+                    image_files.push((name, size, modified));
+                } else if audio_exts.contains(&ext.as_str()) {
+                    audio_files.push((name, size, modified));
+                }
+            }
+        }
+
+        let best_image = image_files.iter().max_by_key(|(name, _, _)| {
+            let n = name.to_lowercase();
+            if ["封面", "front", "cover", "folder", "albumart"].iter().any(|k| n.contains(k)) {
+                100
+            } else if ["封底", "back"].iter().any(|k| n.contains(k)) {
+                10
+            } else {
+                30
+            }
+        });
+
+        if (!cue_files.is_empty() || !fpl_files.is_empty()) && !audio_files.is_empty() {
+            log::info!("💿 OpenList 目录发现 CUE/FPL 整轨 CD 唱片: {}", current_dir);
+
+            let mut thumbnail_url = None;
+            if let Some((img_name, _, _)) = best_image {
+                let img_path = format!("{}/{}", current_dir.trim_end_matches('/'), img_name);
+                if let Ok(bytes) = client.fetch_file_bytes(&img_path).await {
+                    thumbnail_url = thumbnail_saver(&covers_dir, &bytes, false).ok();
+                }
+            }
+
+            let cue_doc = if let Some((cue_name, _, _)) = cue_files.first() {
+                let cue_path = format!("{}/{}", current_dir.trim_end_matches('/'), cue_name);
+                match client.fetch_file_bytes(&cue_path).await {
+                    Ok(bytes) => Some(crate::helper::fpl::parse_cue(&bytes)),
+                    Err(e) => {
+                        log::warn!("OpenList 读取 CUE 失败 ({cue_path}): {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            let fpl_tracks = if let Some((fpl_name, _, _)) = fpl_files.first() {
+                let fpl_path = format!("{}/{}", current_dir.trim_end_matches('/'), fpl_name);
+                match client.fetch_file_bytes(&fpl_path).await {
+                    Ok(bytes) => {
+                        let parsed = crate::helper::fpl::parse_fpl(&bytes);
+                        if parsed.is_empty() { None } else { Some(parsed) }
+                    }
+                    Err(e) => {
+                        log::warn!("OpenList 读取 FPL 失败 ({fpl_path}): {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            let primary_audio = if let Some(ct) = cue_doc.as_ref().and_then(|c| c.tracks.first()) {
+                audio_files.iter().find(|(a, _, _)| a == &ct.file)
+                    .or_else(|| audio_files.iter().find(|(a, _, _)| a.split('.').next() == ct.file.split('.').next()))
+                    .unwrap_or(&audio_files[0])
+            } else if let Some(ref_file) = fpl_tracks.as_ref().and_then(|f| f.first()).and_then(|t| t.referenced_file()) {
+                audio_files.iter().find(|(a, _, _)| a == ref_file)
+                    .unwrap_or(&audio_files[0])
+            } else {
+                &audio_files[0]
+            };
+
+            let audio_alist_path = format!("{}/{}", current_dir.trim_end_matches('/'), primary_audio.0);
+            let audio_uri = crate::core::remote::alist_to_openlist_uri(&audio_alist_path);
+            let audio_ext = primary_audio.0.rsplit('.').next().unwrap_or("flac").to_string();
+
+            let mut album_title = String::new();
+            let mut album_artist = String::new();
+            let mut year = None;
+            let mut genre = None;
+            let mut tracks: Vec<OpenlistTrack> = Vec::new();
+
+            if let Some(doc) = &cue_doc {
+                album_title = doc.album.clone();
+                album_artist = doc.performer.clone();
+                year = doc.year.clone();
+                genre = doc.genre.clone();
+
+                for (i, ct) in doc.tracks.iter().enumerate() {
+                    let title = ct.title.clone();
+                    let artist = if ct.performer.is_empty() { album_artist.clone() } else { ct.performer.clone() };
+                    let track_number = if ct.number > 0 { ct.number } else { i + 1 };
+                    tracks.push(OpenlistTrack {
+                        track_number,
+                        title,
+                        artist,
+                        start: ct.start,
+                        end: None,
+                    });
+                }
+
+                if let Some(fts) = &fpl_tracks {
+                    if album_title.is_empty() {
+                        album_title = fts.first().map(|t| t.album().to_string()).unwrap_or_default();
+                    }
+                    if album_artist.is_empty() {
+                        album_artist = fts.first().map(|t| t.artist().to_string()).unwrap_or_default();
+                    }
+                    if year.is_none() {
+                        year = fts.first().and_then(|t| {
+                            let y = t.get("date");
+                            if y.is_empty() { None } else { Some(y.to_string()) }
+                        });
+                    }
+                    if genre.is_none() {
+                        genre = fts.first().and_then(|t| {
+                            let g = t.get("genre");
+                            if g.is_empty() { None } else { Some(g.to_string()) }
+                        });
+                    }
+                    for (i, ft) in fts.iter().enumerate() {
+                        if let Some(t) = tracks.get_mut(i) {
+                            if t.title.is_empty() { t.title = ft.title().to_string(); }
+                            if t.artist.is_empty() { t.artist = ft.artist().to_string(); }
+                        }
+                    }
+                }
+            } else if let Some(fts) = &fpl_tracks {
+                album_title = fts.first().map(|t| t.album().to_string()).unwrap_or_default();
+                album_artist = fts.first().map(|t| t.artist().to_string()).unwrap_or_default();
+                year = fts.first().and_then(|t| {
+                    let y = t.get("date");
+                    if y.is_empty() { None } else { Some(y.to_string()) }
+                });
+                genre = fts.first().and_then(|t| {
+                    let g = t.get("genre");
+                    if g.is_empty() { None } else { Some(g.to_string()) }
+                });
+
+                for (i, ft) in fts.iter().enumerate() {
+                    tracks.push(OpenlistTrack {
+                        track_number: ft.tracknumber().unwrap_or(i + 1),
+                        title: ft.title().to_string(),
+                        artist: ft.artist().to_string(),
+                        start: ft.start_seconds(),
+                        end: None,
+                    });
+                }
+            }
+
+            if album_title.is_empty() {
+                album_title = current_dir.rsplit('/').next().unwrap_or("CD Album").to_string();
+            }
+
+            tracks.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+            for i in 0..tracks.len() {
+                if i + 1 < tracks.len() {
+                    tracks[i].end = Some(tracks[i + 1].start);
+                } else if let Some(fts) = &fpl_tracks {
+                    if let Some(ft) = fts.get(i) {
+                        if let Some(dur) = ft.duration {
+                            if dur > 0.0 {
+                                tracks[i].end = Some(tracks[i].start + dur);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let disc = OpenlistCdDisc {
+                audio_uri: audio_uri.clone(),
+                extension: audio_ext,
+                album: album_title.clone(),
+                artist: album_artist,
+                year,
+                genre,
+                size: primary_audio.1,
+                modified: primary_audio.2.clone(),
+                thumbnail_url,
+                tracks: tracks.clone(),
+            };
+
+            openlist_cd_cache().write().unwrap().insert(audio_uri.clone(), disc);
+
+            for t in tracks {
+                let subtrack_uri = if let Some(end) = t.end {
+                    format!("{}#track={}&start={:.3}&end={:.3}", audio_uri, t.track_number, t.start, end)
+                } else {
+                    format!("{}#track={}&start={:.3}", audio_uri, t.track_number, t.start)
+                };
+                all_files.push(PathBuf::from(subtrack_uri));
+            }
+        } else {
+            let mut thumbnail_url = None;
+            if let Some((img_name, _, _)) = best_image {
+                let img_path = format!("{}/{}", current_dir.trim_end_matches('/'), img_name);
+                if let Ok(bytes) = client.fetch_file_bytes(&img_path).await {
+                    thumbnail_url = thumbnail_saver(&covers_dir, &bytes, false).ok();
+                }
+            }
+
+            for (audio_name, size, modified) in audio_files {
+                let audio_alist_path = format!("{}/{}", current_dir.trim_end_matches('/'), audio_name);
+                let audio_uri = crate::core::remote::alist_to_openlist_uri(&audio_alist_path);
+                openlist_file_cache().write().unwrap().insert(
+                    audio_uri.clone(),
+                    OpenlistFileInfo {
+                        size,
+                        modified,
+                        thumbnail_url: thumbnail_url.clone(),
+                    },
+                );
+                all_files.push(PathBuf::from(audio_uri));
+            }
+        }
+
+        let _ = app.emit("import-listing", ImportListing {
+            library_id,
+            directory: directory.to_string(),
+            found: all_files.len(),
+        });
+    }
+
+    Some(Listing { files: all_files, unreadable })
+}
+
 /// Liste les fichiers audio hors du runtime async ; `None` si l'import est arrêté.
 pub async fn list_files(
     app: &tauri::AppHandle,
     library_id: i64,
     directory: &str,
 ) -> Option<Listing> {
+    if crate::core::remote::is_openlist(directory) {
+        return list_openlist_files(app, library_id, directory).await;
+    }
     let app = app.clone();
     let directory = directory.to_string();
     tauri::async_runtime::spawn_blocking(move || {
@@ -340,6 +859,7 @@ pub async fn list_files(
             }
             !IMPORT.is_cancel_requested()
         });
+        files = crate::helper::fpl::expand_cd_tracks(files);
         emettre(files.len());
         complet.then_some(Listing { files, unreadable })
     })
@@ -356,17 +876,25 @@ async fn find_or_create_dir(
     match LibraryDirRepository::find_by_path(pool_api, library_id, directory).await {
         Ok(Some(library_dir)) => Ok(library_dir),
         Ok(None) => {
+            let is_remote = crate::core::remote::is_openlist(directory);
+            let name = if let Some(p) = crate::core::remote::openlist_to_alist_path(directory) {
+                let trimmed = p.trim_end_matches('/');
+                let base = trimmed.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("OpenList");
+                format!("OpenList: {base}")
+            } else {
+                PathBuf::from(directory)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Unknown")
+                    .to_string()
+            };
             LibraryDirRepository::insert_library_dir(pool_api, LibraryDirCreate {
                     library_id,
                     path: directory.to_string(),
-                    name: PathBuf::from(directory)
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Unknown")
-                        .to_string(),
+                    name,
                     is_recursive: true,
                     is_active: true,
-                    watch_enabled: true,
+                    watch_enabled: !is_remote,
                     include_patterns: None,
                     exclude_patterns: None,
                 })
@@ -475,10 +1003,14 @@ pub async fn save_files_to_library(
         for (file, etape) in analyses {
             processed += 1;
 
-            let file_name = file.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("?")
-                .to_string();
+            let file_name = if let (_, Some(st)) = crate::helper::fpl::parse_subtrack_path(&file.to_string_lossy()) {
+                format!("Track {:02}", st.track_number)
+            } else {
+                file.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("?")
+                    .to_string()
+            };
 
             // Émettre la progression (le premier et le dernier fichier passent toujours)
             let due = derniere_emission.map_or(true, |t| t.elapsed() >= Duration::from_millis(100));
@@ -730,6 +1262,109 @@ pub(crate) async fn save_analysed_to_db(
     let disc_number = audio_tags.disc_number.unwrap_or(1) as i32;
     let track_number = audio_tags.track_number.map(|n| n as i32);
     let title_normalized = title.to_lowercase();
+
+    // ─── 统一媒体目录：写入 metadata 与 version ───
+    let uri = library_file.path.clone();
+    let kind = if crate::core::remote::is_openlist(&uri) {
+        "openlist"
+    } else if crate::core::remote::is_netease(&uri) {
+        "netease"
+    } else {
+        "local"
+    };
+
+    let format_str = format!("{:?}", analysis.audio_file.audio_format);
+    let song_facts = crate::service::media::catalog_service::SongFacts {
+        name: title.clone(),
+        album_name: album_title.clone(),
+        singer_name: artist.name.clone(),
+        year: year.map(|y| y as i64),
+        duration_ms: Some((analysis.audio_file.duration * 1000.0).round() as i64),
+        cover_url: analysis.thumbnail_url.clone(),
+        extra: None,
+        uri: Some(uri.clone()),
+        kind: Some(kind.to_string()),
+        format: Some(format_str.clone()),
+        bitrate: Some(analysis.audio_file.bitrate as i64),
+        sample_rate: Some(analysis.audio_file.sample_rate as i64),
+        size: Some(library_file.size),
+        source: None,
+        version_label: Some(format_str),
+    };
+
+    let _ = crate::service::media::catalog_service::upsert_song_conn(&mut *conn, &song_facts).await;
+
+    // ─── 检查该专辑是否已包含此歌曲（同一歌曲在本地或 OpenList 的另一版本）───
+    let mut duplicate_track: Option<LibraryTrack> = None;
+    if let Some(ref alb_id) = library_album_id {
+        let existing = if let Some(tn) = track_number {
+            sqlx::query_as::<_, LibraryTrack>(
+                "SELECT * FROM library_tracks WHERE library_album_id = ? AND disc_number = ? AND track_number = ? LIMIT 1"
+            )
+            .bind(alb_id)
+            .bind(disc_number)
+            .bind(tn)
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten()
+        } else {
+            None
+        };
+
+        let existing = match existing {
+            Some(t) => Some(t),
+            None => {
+                sqlx::query_as::<_, LibraryTrack>(
+                    "SELECT * FROM library_tracks WHERE library_album_id = ? AND title_normalized = ? LIMIT 1"
+                )
+                .bind(alb_id)
+                .bind(&title_normalized)
+                .fetch_optional(&mut *conn)
+                .await
+                .ok()
+                .flatten()
+            }
+        };
+
+        if let Some(et) = existing {
+            if et.file_id != library_file.id {
+                duplicate_track = Some(et);
+            }
+        }
+    }
+
+    if let Some(mut existing_track) = duplicate_track {
+        // 同一专辑中已有该歌曲，这是该曲目的另一版本（如本地 vs OpenList），记录 version 而不重复插入 track
+        let is_current_local = !crate::core::remote::is_openlist(&library_file.path) && !crate::core::remote::is_netease(&library_file.path);
+        let existing_path: Option<String> = sqlx::query_scalar("SELECT path FROM library_files WHERE id = ?")
+            .bind(&existing_track.file_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten();
+        let existing_is_remote = existing_path.as_deref().map(|p| crate::core::remote::is_openlist(p) || crate::core::remote::is_netease(p)).unwrap_or(false);
+
+        if is_current_local && existing_is_remote {
+            let _ = sqlx::query(
+                "UPDATE library_tracks SET file_id = ?, cache_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )
+            .bind(&library_file.id)
+            .bind(&library_cache.id)
+            .bind(&existing_track.id)
+            .execute(&mut *conn)
+            .await;
+
+            existing_track.file_id = library_file.id.clone();
+            existing_track.cache_id = Some(library_cache.id.clone());
+        }
+
+        let _ = LibraryFilesRepository::mark_as_indexed(
+            &mut *conn, &library_file.id, analysis.file_modified.as_deref(),
+        ).await;
+
+        return Ok((to_track_list_view(&existing_track, &library_file, &library_cache, &artist, library_artist.as_ref(), library_album.as_ref()), false));
+    }
 
     let library_track = LibraryTrackRepository::insert_library_track(&mut *conn, LibraryTrackCreate {
         library_id: library_file.library_id, file_id: library_file.id.clone(),
@@ -1058,6 +1693,403 @@ async fn switch_to_compilation(
     Ok(LibraryAlbum { artist_id: divers.id, album_type: "compilation".to_string(), ..album })
 }
 
+/// Assure qu'un morceau (local, NetEase, ou OpenList) existe dans la bibliothèque musicale
+/// (library_files, library_tracks, artists, library_albums, metadata, version).
+/// Si profil_id est fourni et que le morceau est dans track_liked, favorite est positionné à true (1).
+pub async fn ensure_track_in_library(
+    pool: &SqlitePool,
+    path: &str,
+    profil_id: Option<i64>,
+) -> Result<String, String> {
+    // 1. Déjà présent dans library_files / library_tracks ?
+    let existing_file = LibraryFilesRepository::find_by_path_any(pool, path).await.ok().flatten();
+    if let Some(file) = existing_file {
+        if let Ok(Some(tr)) = LibraryTrackRepository::find_by_file_id(pool, &file.id).await {
+            let tr_title_norm = tr.title_normalized.clone();
+            let tr_title = tr.title.clone();
+            let is_fav = if let Some(pid) = profil_id {
+                sqlx::query_scalar::<_, i64>(
+                    r#"
+                    SELECT 1 FROM track_liked tl
+                    WHERE tl.profil_id = ?
+                      AND (
+                          tl.path = ?
+                          OR tl.path IN (
+                              SELECT v2.uri FROM version v1
+                              JOIN version v2 ON v1.media_id = v2.media_id
+                              WHERE v1.uri = ?
+                          )
+                          OR EXISTS (
+                              SELECT 1 FROM library_tracks lt
+                              JOIN library_files lf ON lf.id = lt.file_id
+                              WHERE lf.path = tl.path AND lt.title_normalized = ?
+                          )
+                          OR EXISTS (
+                              SELECT 1 FROM library_cache lc
+                              WHERE lc.id = tl.library_cache_id AND lc.title = ?
+                          )
+                      )
+                    LIMIT 1
+                    "#
+                )
+                .bind(pid)
+                .bind(path)
+                .bind(path)
+                .bind(&tr_title_norm)
+                .bind(&tr_title)
+                .fetch_optional(pool)
+                .await
+                .unwrap_or(None)
+                .is_some()
+            } else {
+                sqlx::query_scalar::<_, i64>(
+                    r#"
+                    SELECT 1 FROM track_liked tl
+                    WHERE (
+                        tl.path = ?
+                        OR tl.path IN (
+                            SELECT v2.uri FROM version v1
+                            JOIN version v2 ON v1.media_id = v2.media_id
+                            WHERE v1.uri = ?
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM library_tracks lt
+                            JOIN library_files lf ON lf.id = lt.file_id
+                            WHERE lf.path = tl.path AND lt.title_normalized = ?
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM library_cache lc
+                            WHERE lc.id = tl.library_cache_id AND lc.title = ?
+                        )
+                    )
+                    LIMIT 1
+                    "#
+                )
+                .bind(path)
+                .bind(path)
+                .bind(&tr_title_norm)
+                .bind(&tr_title)
+                .fetch_optional(pool)
+                .await
+                .unwrap_or(None)
+                .is_some()
+            };
+            if is_fav && !tr.favorite {
+                let _ = sqlx::query("UPDATE library_tracks SET favorite = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                    .bind(&tr.id)
+                    .execute(pool)
+                    .await;
+            }
+            return Ok(tr.id);
+        }
+    }
+
+    // 2. Découverte des métadonnées
+    let mut title: Option<String> = None;
+    let mut artist_name: Option<String> = None;
+    let mut album_name: Option<String> = None;
+    let mut duration_sec: Option<f64> = None;
+    let mut cover_url: Option<String> = None;
+    let mut cache_id: Option<i64> = None;
+    let mut file_size: Option<i64> = None;
+
+    if let Ok(Some((media_id, _format, dur_ms))) = sqlx::query_as::<_, (String, Option<String>, Option<i64>)>(
+        "SELECT media_id, format, duration_ms FROM version WHERE uri = ? LIMIT 1"
+    ).bind(path).fetch_optional(pool).await {
+        if let Some(dur) = dur_ms {
+            duration_sec = Some(dur as f64 / 1000.0);
+        }
+        if let Ok(Some((m_name, m_alb, m_art, m_cov))) = sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<String>)>(
+            "SELECT name, album_name, singer_name, cover_url FROM metadata WHERE media_id = ? LIMIT 1"
+        ).bind(&media_id).fetch_optional(pool).await {
+            title = Some(m_name);
+            album_name = m_alb;
+            artist_name = m_art;
+            cover_url = m_cov;
+        }
+    }
+
+    if let Ok(Some(cache)) = LibraryCacheRepository::find_by_path(pool, path).await {
+        cache_id = Some(cache.id);
+        if title.is_none() && cache.title.is_some() { title = cache.title; }
+        if artist_name.is_none() && cache.artist.is_some() { artist_name = cache.artist; }
+        if album_name.is_none() && cache.album.is_some() { album_name = cache.album; }
+        if duration_sec.is_none() && cache.duration.is_some() { duration_sec = cache.duration; }
+        if cover_url.is_none() && cache.thumbnail_path.is_some() { cover_url = cache.thumbnail_path; }
+        if file_size.is_none() && cache.file_size.is_some() { file_size = cache.file_size; }
+    }
+
+    if title.is_none() && path.starts_with("netease://") {
+        if let Some(cid) = crate::musicapi::commands::hydrate_netease_path(pool, path).await {
+            cache_id = Some(cid);
+            if let Ok(Some(cache)) = LibraryCacheRepository::find_by_path(pool, path).await {
+                if cache.title.is_some() { title = cache.title; }
+                if cache.artist.is_some() { artist_name = cache.artist; }
+                if cache.album.is_some() { album_name = cache.album; }
+                if cache.duration.is_some() { duration_sec = cache.duration; }
+                if cache.thumbnail_path.is_some() { cover_url = cache.thumbnail_path; }
+            }
+        }
+    }
+
+    if title.is_none() {
+        if let Ok(Some((pst_title, pst_art, pst_alb, pst_dur))) = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>, Option<f64>)>(
+            "SELECT title, artist, album, duration FROM playlist_source_tracks WHERE path = ? LIMIT 1"
+        ).bind(path).fetch_optional(pool).await {
+            if pst_title.is_some() { title = pst_title; }
+            if pst_art.is_some() { artist_name = pst_art; }
+            if pst_alb.is_some() { album_name = pst_alb; }
+            if pst_dur.is_some() { duration_sec = pst_dur; }
+        }
+    }
+
+    // Repli : décodage netease ou nom du fichier
+    let final_title = if let Some(t) = title {
+        t
+    } else if let Some(stripped) = path.strip_prefix("netease://") {
+        if let Some((_id_part, name_part)) = stripped.split_once('/') {
+            urlencoding::decode(name_part).unwrap_or(std::borrow::Cow::Borrowed(name_part)).into_owned()
+        } else {
+            stripped.to_string()
+        }
+    } else {
+        std::path::Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(path)
+            .to_string()
+    };
+
+    let final_artist = artist_name.unwrap_or_else(|| "Unknown Artist".to_string());
+    let final_album = album_name.unwrap_or_else(|| "Unknown Album".to_string());
+    let final_duration = duration_sec.unwrap_or(0.0);
+
+    // 3. Bibliothèque par défaut
+    let library_id: i64 = sqlx::query_scalar("SELECT id FROM library WHERE server_id IS NULL OR server_id = 0 ORDER BY id ASC LIMIT 1")
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| e.to_string())?
+        .unwrap_or(1);
+
+    // 4. Artiste
+    let artist_norm = normalize_name(&final_artist);
+    let artist_sort = normalize_sort_name(&final_artist);
+    let artist = ArtistRepository::insert_artist(
+        pool,
+        ArtistCreate {
+            name: final_artist.clone(),
+            name_normalized: artist_norm.clone(),
+            sort_name: artist_sort,
+        }
+    ).await.map_err(|e| format!("Failed to insert artist: {}", e))?;
+
+    let _ = LibraryArtistRepository::insert_library_artist(
+        pool,
+        LibraryArtistCreate {
+            library_id,
+            artist_id: artist.id.clone(),
+        }
+    ).await;
+
+    // 5. Album
+    let album_norm = normalize_name(&final_album);
+    let album_dir = if crate::core::remote::is_openlist(path) || (!path.starts_with("netease://") && !path.starts_with("http")) {
+        album_root(path)
+    } else {
+        format!("netease://album/{}", album_norm)
+    };
+
+    let album = {
+        let mut conn = pool.acquire().await.map_err(|e| format!("Failed to acquire connection: {}", e))?;
+        LibraryAlbumRepository::insert_library_album(
+            &mut *conn,
+            LibraryAlbumCreate {
+                library_id,
+                artist_id: artist.id.clone(),
+                album_dir,
+                title: final_album.clone(),
+                title_normalized: album_norm,
+                year: None,
+                genre: None,
+                cover_url: cover_url.clone(),
+                album_type: Some("album".to_string()),
+            }
+        ).await.map_err(|e| format!("Failed to insert album: {}", e))?
+    };
+
+    let _ = LibraryAlbumArtistRepository::insert_library_album_artist(
+        pool,
+        LibraryAlbumArtistCreate {
+            library_id,
+            library_album_id: album.id.clone(),
+            artist_id: artist.id.clone(),
+        }
+    ).await;
+
+    // 6. library_files
+    let filename = std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_string();
+    let ext = std::path::Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let now = chrono::Utc::now();
+
+    let lib_file = LibraryFilesRepository::insert_library_file(
+        pool,
+        LibraryFileCreate {
+            library_id,
+            library_dir_id: None,
+            cache_id,
+            path: path.to_string(),
+            filename: filename.clone(),
+            extension: ext.clone(),
+            size: file_size.unwrap_or(0),
+            file_hash: None,
+            modified_at: None,
+            status: "indexed".to_string(),
+            is_available: true,
+            error_message: None,
+            created_at: now,
+            updated_at: now,
+            last_verified_at: None,
+        }
+    ).await.map_err(|e| format!("Failed to insert library_file: {}", e))?;
+
+    // 7. library_tracks
+    let title_norm = normalize_name(&final_title);
+    let song_mid = crate::core::media_id::song_id(&final_title, &final_album, &final_artist);
+
+    let is_favorite = if let Some(pid) = profil_id {
+        sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT 1 FROM track_liked tl
+            WHERE tl.profil_id = ?
+              AND (
+                  tl.path = ?
+                  OR tl.path IN (
+                      SELECT v2.uri FROM version v1
+                      JOIN version v2 ON v1.media_id = v2.media_id
+                      WHERE v1.uri = ?
+                  )
+                  OR tl.path IN (
+                      SELECT uri FROM version WHERE media_id = ?
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM library_tracks lt
+                      JOIN library_files lf ON lf.id = lt.file_id
+                      WHERE lf.path = tl.path AND lt.title_normalized = ?
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM library_cache lc
+                      WHERE lc.id = tl.library_cache_id AND lc.title = ?
+                  )
+              )
+            LIMIT 1
+            "#
+        )
+        .bind(pid)
+        .bind(path)
+        .bind(path)
+        .bind(&song_mid)
+        .bind(&title_norm)
+        .bind(&final_title)
+        .fetch_optional(pool)
+        .await
+        .unwrap_or(None)
+        .is_some()
+    } else {
+        sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT 1 FROM track_liked tl
+            WHERE (
+                tl.path = ?
+                OR tl.path IN (
+                    SELECT v2.uri FROM version v1
+                    JOIN version v2 ON v1.media_id = v2.media_id
+                    WHERE v1.uri = ?
+                )
+                OR tl.path IN (
+                    SELECT uri FROM version WHERE media_id = ?
+                )
+                OR EXISTS (
+                    SELECT 1 FROM library_tracks lt
+                    JOIN library_files lf ON lf.id = lt.file_id
+                    WHERE lf.path = tl.path AND lt.title_normalized = ?
+                )
+                OR EXISTS (
+                    SELECT 1 FROM library_cache lc
+                    WHERE lc.id = tl.library_cache_id AND lc.title = ?
+                )
+            )
+            LIMIT 1
+            "#
+        )
+        .bind(path)
+        .bind(path)
+        .bind(&song_mid)
+        .bind(&title_norm)
+        .bind(&final_title)
+        .fetch_optional(pool)
+        .await
+        .unwrap_or(None)
+        .is_some()
+    };
+    let lib_track = LibraryTrackRepository::insert_library_track(
+        pool,
+        LibraryTrackCreate {
+            library_id,
+            file_id: lib_file.id.clone(),
+            cache_id,
+            artist_id: Some(artist.id.clone()),
+            library_album_id: Some(album.id.clone()),
+            title: final_title.clone(),
+            title_normalized: title_norm,
+            track_number: None,
+            disc_number: 1,
+            tags: None,
+            duration: Some(final_duration),
+            bitrate: None,
+            sample_rate: None,
+            rating: None,
+        }
+    ).await.map_err(|e| format!("Failed to insert library_track: {}", e))?;
+
+    if is_favorite {
+        let _ = sqlx::query("UPDATE library_tracks SET favorite = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(&lib_track.id)
+            .execute(pool)
+            .await;
+    }
+
+    let _ = LibraryTrackArtistRepository::insert_library_track_artist(
+        pool,
+        LibraryTrackArtistCreate {
+            library_track_id: lib_track.id.clone(),
+            artist_id: artist.id.clone(),
+            library_id,
+        }
+    ).await;
+
+    // 8. Enregistrer dans le catalogue unifié
+    let facts = crate::service::media::catalog_service::SongFacts {
+        name: final_title,
+        album_name: final_album,
+        singer_name: final_artist,
+        year: None,
+        duration_ms: Some((final_duration * 1000.0).round() as i64),
+        cover_url,
+        extra: None,
+        uri: Some(path.to_string()),
+        kind: Some(crate::service::media::catalog_service::kind_from_uri(path).to_string()),
+        format: if ext.is_empty() { None } else { Some(ext.to_uppercase()) },
+        bitrate: None,
+        sample_rate: None,
+        size: file_size,
+        source: None,
+        version_label: if ext.is_empty() { None } else { Some(ext.to_uppercase()) },
+    };
+    let _ = crate::service::media::catalog_service::upsert_song(pool, &facts).await;
+
+    Ok(lib_track.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1096,5 +2128,80 @@ mod tests {
 
         assert_eq!(deux.album_type, "compilation");
         assert_ne!(un.id, deux.id, "un dossier, un album");
+    }
+
+    #[test]
+    fn test_parse_openlist_filename() {
+        assert_eq!(
+            parse_openlist_filename("01. 周杰伦 - 晴天.flac"),
+            (Some("周杰伦".to_string()), "晴天".to_string(), Some(1))
+        );
+        assert_eq!(
+            parse_openlist_filename("02 - 七里香.mp3"),
+            (None, "七里香".to_string(), Some(2))
+        );
+        assert_eq!(
+            parse_openlist_filename("稻香.flac"),
+            (None, "稻香".to_string(), None)
+        );
+        assert_eq!(
+            parse_openlist_filename("王赫野 - 大风吹.wav"),
+            (Some("王赫野".to_string()), "大风吹".to_string(), None)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_ensure_track_in_library_creates_files_and_tracks() {
+        let pool = SqlitePoolOptions::new().max_connections(1)
+            .connect("sqlite::memory:").await.expect("base mémoire");
+        sqlx::migrate!("./SQL/").run(&pool).await.expect("migrations");
+        sqlx::query("INSERT OR IGNORE INTO profil (id, name) VALUES (1, 'TestProfil')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT OR IGNORE INTO library (id, profil_id, name) VALUES (1, 1, 'test')").execute(&pool).await.unwrap();
+
+        // 1. Liked track inserted into track_liked
+        let netease_path = "netease://186016/%E6%99%B4%E5%A4%A9";
+        crate::repository::playlist::track_liked_repository::TrackLikedRepository::insert_track_liked(
+            &pool, netease_path, 1, None
+        ).await.unwrap();
+
+        // 2. ensure_track_in_library
+        let track_id = ensure_track_in_library(&pool, netease_path, Some(1)).await.expect("ensure track");
+
+        // Verify library_track is created and favorite is true
+        let tr = sqlx::query_as::<_, LibraryTrack>("SELECT * FROM library_tracks WHERE id = ?")
+            .bind(&track_id)
+            .fetch_one(&pool)
+            .await
+            .expect("track found");
+        assert_eq!(tr.title, "晴天");
+        assert!(tr.favorite, "favorite should be true because it is in track_liked");
+        assert!(tr.library_album_id.is_some(), "album should be assigned");
+        assert!(tr.artist_id.is_some(), "artist should be assigned");
+
+        // Verify openlist kind
+        let openlist_uri = "openlist:///music/周杰伦/JAY/晴天.flac";
+        assert_eq!(crate::service::media::catalog_service::kind_from_uri(openlist_uri), "openlist");
+
+        // Ensure openlist track in library
+        let openlist_tid = ensure_track_in_library(&pool, openlist_uri, Some(1)).await.expect("ensure openlist track");
+        let tr_openlist = sqlx::query_as::<_, LibraryTrack>("SELECT * FROM library_tracks WHERE id = ?")
+            .bind(&openlist_tid)
+            .fetch_one(&pool)
+            .await
+            .expect("openlist track found");
+        assert_eq!(tr_openlist.title, "晴天");
+        assert!(tr_openlist.favorite, "openlist track should inherit favorite from liked netease track sharing media_id");
+
+        // Verify deduplication in track_liked
+        // If an openlist track was also inserted into track_liked:
+        crate::repository::playlist::track_liked_repository::TrackLikedRepository::insert_track_liked(
+            &pool, openlist_uri, 1, None
+        ).await.unwrap();
+
+        let liked_tracks = crate::repository::playlist::track_liked_repository::TrackLikedRepository::find_all_by_profile(
+            &pool, 1, None
+        ).await.unwrap();
+        assert_eq!(liked_tracks.len(), 1, "find_all_by_profile should deduplicate openlist duplicate when netease track is present");
+        assert_eq!(liked_tracks[0].path, netease_path);
     }
 }

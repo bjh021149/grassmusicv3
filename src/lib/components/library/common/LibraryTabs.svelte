@@ -18,7 +18,9 @@ import {
 // Accueil puis les sections cochées ; sans bibliothèque, Playlists seule (elle n'en dépend pas).
 let { libraryId }: { libraryId: number | null } = $props();
 
-// `courant` = 入口格（四个视角都归到「音乐库」），不是路由区块。
+const currentLibrary = $derived($libraryStore.librarySelected ?? $libraryStore.libraries[0] ?? null);
+
+// `courant` = 入口格（五个视角都归到「音乐库」），不是路由区块。
 const courant = $derived(ongletBarre(page.url.pathname));
   // 歌单入口固定在最前：它不属于「某个音乐库」，是所有来源的歌单合集
   // （本地 / OpenList / 网易云只是来源不同），所以不做成可勾选的库内标签。
@@ -36,13 +38,16 @@ const tabs = $derived(
   resolveTabs(readTabs($settingsStore.library_tabs), courant)
     // 固定的「歌单」按钮已占位，配置里的同名标签不再重复渲染。
     .filter((o) => o.key !== "playlists")
-    .filter((o) => libraryId != null || o.key === "playlists")
-    .filter((o) => !($libraryStore.librarySelected?.server_id && o.key === "folders"))
 );
 
 function navigateTab(key: LibraryTabKey) {
-  if (libraryId != null) rememberTab(libraryId, key);
-  goto(libraryId == null ? "/playlists" : tabLink(libraryId, key));
+  const targetId = libraryId ?? currentLibrary?.id;
+  if (targetId != null) {
+    rememberTab(targetId, key);
+    goto(tabLink(targetId, key));
+  } else {
+    goto("/import");
+  }
   sidebarStore.close(); // sur mobile elle recouvre la page
 }
 

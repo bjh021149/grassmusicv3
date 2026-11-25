@@ -19,6 +19,9 @@ import BlurredCover from "#lib/components/ui/image/BlurredCover.svelte";
 import type { QueueTrack } from "#lib/types/db/queue/QueueTrack";
 import type { TrackListView } from "#lib/types/ui/library/track/TrackListView";
 import CloudMark from "#lib/components/ui/status/CloudMark.svelte";
+import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
+
+let contextMenu = $state<{ track: any; x: number; y: number } | null>(null);
 
 let { onajouter, libraryId = null, ancreRecents = false }:
   { onajouter: () => void; libraryId?: number | null; ancreRecents?: boolean } = $props();
@@ -213,6 +216,23 @@ async function playFromQueue(track: QueueTrack, index: number) {
   <!-- Pochette, cliquable comme le bouton principal -->
   <button type="button" onclick={mainAction} disabled={occupe}
           aria-label={enCours ? (isPlaying ? $t('home.pause_short') : $t('home.play')) : $t('home.resume_at')}
+          oncontextmenu={(e) => {
+            if (fiche) {
+              e.preventDefault();
+              contextMenu = {
+                x: e.clientX,
+                y: e.clientY,
+                track: {
+                  path: fiche.path,
+                  title: fiche.titre,
+                  artist: fiche.artiste,
+                  album: fiche.album,
+                  duration: fiche.duree,
+                  cover: fiche.pochette
+                }
+              };
+            }
+          }}
           class="group relative w-36 @2xl:w-full aspect-square rounded-xl overflow-hidden bg-white/5 cursor-pointer
                  shadow-[0_18px_40px_rgba(0,0,0,0.2)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.5)] disabled:cursor-wait">
     {#if fiche.pochette}
@@ -326,6 +346,20 @@ async function playFromQueue(track: QueueTrack, index: number) {
       <div class="grid grid-cols-1 @2xl:grid-cols-2 @3xl:grid-cols-1 gap-x-3">
         {#each g.cartes as c (c.cle)}
           <button type="button" onclick={c.lancer} title={c.titre}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    contextMenu = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      track: {
+                        path: c.chemin,
+                        title: c.titre,
+                        artist: c.artiste,
+                        duration: c.duree,
+                        cover: c.pochette
+                      }
+                    };
+                  }}
                   class="group grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 text-left
                          rounded-xl px-1.5 py-1.5 cursor-pointer w-full min-w-0
                          hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors duration-150">
@@ -368,4 +402,13 @@ async function playFromQueue(track: QueueTrack, index: number) {
     </button>
   </div>
 </section>
+{/if}
+
+{#if contextMenu}
+  <TrackContextMenu
+    track={contextMenu.track}
+    x={contextMenu.x}
+    y={contextMenu.y}
+    onclose={() => (contextMenu = null)}
+  />
 {/if}

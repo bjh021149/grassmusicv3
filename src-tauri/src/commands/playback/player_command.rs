@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -28,6 +28,33 @@ pub async fn open_file(app: AppHandle, path: String) -> AudioFile {
         return file;
     }
 
+    // 检查是否为 CD 分轨逻辑路径（含 #track=N&start=...）
+    let (real_path, subtrack) = crate::helper::fpl::parse_subtrack_path(&path);
+    if let Some(st) = subtrack {
+        if let Ok(Some(cache)) = crate::repository::library::library_cache_repository::LibraryCacheRepository::find_by_path(pool, &path).await {
+            let mut af = AudioFile::default();
+            af.path = path;
+            af.tags.title = cache.title;
+            af.tags.artist = cache.artist;
+            af.tags.album = cache.album;
+            af.tags.track_number = cache.track_number.and_then(|n| u16::try_from(n).ok());
+            af.duration = cache.duration.unwrap_or(0.0) as f32;
+            if let Some(src) = cache.thumbnail_path.as_deref().and_then(|c| crate::helper::library::thumbnail_helper::cover_data_url(std::path::Path::new(c))) {
+                af.tags.attached_images.push(crate::entity::audio::audio_tags::AttachedImage::cover(src));
+            }
+            return af;
+        }
+
+        if let Ok(mut af) = AudioAnalyser::analyse_audio_file(&real_path) {
+            af.path = path.clone();
+            if let Some(dur) = st.duration() {
+                af.duration = dur as f32;
+            }
+            af.tags.track_number = Some(st.track_number as u16);
+            return af;
+        }
+    }
+
     let path_file: PathBuf = PathBuf::from(path);
 
     // Épisode de podcast : sa fiche vient de la base, le fichier n'est peut-être pas encore là.
@@ -52,14 +79,43 @@ pub async fn open_file(app: AppHandle, path: String) -> AudioFile {
 
 #[tauri::command]
 pub async fn open_files(directory: String) -> Vec<AudioFile> {
-    
+    let dir_path = Path::new(&directory);
+
+    // 优先检查是否是 CD 整轨唱片目录（包含 .fpl 或 .cue 索引）
+    if let Some(cd) = crate::helper::fpl::discover_cd(dir_path) {
+        log::info!("💿 识别到整轨 CD: {} ({} 首分轨)", cd.album_title, cd.tracks.len());
+        let mut audio_files = Vec::new();
+        let cover_image = cd.cover.as_ref().and_then(|c| {
+            crate::helper::library::thumbnail_helper::cover_data_url(c)
+                .map(crate::entity::audio::audio_tags::AttachedImage::cover)
+        });
+
+        for t in cd.tracks {
+            let dur = t.duration() as f32;
+            let ext = t.audio_file.extension().and_then(|s| s.to_str());
+            let fmt = crate::service::external_server::sync_service::audio_format(ext);
+            let mut af = AudioFile::default();
+            af.path = t.subtrack_path;
+            af.audio_format = fmt;
+            af.duration = dur;
+            af.tags.title = Some(t.title);
+            af.tags.artist = Some(t.artist);
+            af.tags.album = Some(t.album);
+            af.tags.track_number = Some(t.track_number as u16);
+            if let Some(ref img) = cover_image {
+                af.tags.attached_images.push(img.clone());
+            }
+            audio_files.push(af);
+        }
+        return audio_files;
+    }
+
     let mut files: Vec<PathBuf> = Vec::new();
     let mut audio_files: Vec<AudioFile> = Vec::new();
 
     let _ = read_dir_deep(&directory, &mut files);
 
     for file in files {
-
         let result_audio_file: Result<AudioFile, Box<dyn Error>> =
             AudioAnalyser::analyse_audio_file(&file);
 
@@ -72,7 +128,6 @@ pub async fn open_files(directory: String) -> Vec<AudioFile> {
                 log::error!("❌ Erreur d'analyse : {}", e);
             }
         }
-
     }
 
     // Ordre de l'album : dossier, disque, piste. `read_dir` n'a pas d'ordre garanti (APFS).

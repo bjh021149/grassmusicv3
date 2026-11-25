@@ -71,6 +71,31 @@ impl PlaylistSourceRepository {
             .await
     }
 
+    /// 按云端 id 删除已登记的目录行（取消收藏时使用）。
+    pub async fn delete_by_remote<'e, E>(exec: E, kind: &str, remote_id: &str) -> Result<bool, sqlx::Error>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    {
+        let rows = sqlx::query("DELETE FROM playlist_sources WHERE kind = ? AND remote_id = ?")
+            .bind(kind)
+            .bind(remote_id)
+            .execute(exec)
+            .await?;
+        Ok(rows.rows_affected() > 0)
+    }
+
+    /// 清空某歌单已缓存的曲目（用于曲目变更后重新拉取）。
+    pub async fn clear_tracks<'e, E>(exec: E, source_id: i64) -> Result<(), sqlx::Error>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    {
+        sqlx::query("DELETE FROM playlist_source_tracks WHERE source_id = ?")
+            .bind(source_id)
+            .execute(exec)
+            .await?;
+        Ok(())
+    }
+
     /// 把本地歌单登记进统一目录（`kind='local'`，`local_playlist_id` 指向 `playlists.id`）。
     /// 显式「先查再插/更新」：`(kind, local_playlist_id)` 是部分唯一索引，直接拿它做
     /// `ON CONFLICT` 目标在部分索引上易踩坑；此路径调用频率低，稳比省一次查询重要。
@@ -338,5 +363,34 @@ mod tests {
         assert_eq!(b.track_count, 4);
         assert_eq!(b.kind, "local");
         assert_eq!(PlaylistSourceRepository::list(&p, Some("local")).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_delete_by_remote_and_clear_tracks() {
+        let p = pool().await;
+        let a = PlaylistSourceRepository::upsert_remote(&p, &remote("106697785", "Jay")).await.unwrap();
+
+        let tracks = vec![
+            PlaylistSourceTrackInput {
+                path: "netease://1/song1".into(),
+                sort_index: 0,
+                title: Some("Song 1".into()),
+                artist: Some("Jay".into()),
+                album: None,
+                cover_url: None,
+                duration: Some(180.0),
+                extra: None,
+            }
+        ];
+        write_tracks(&p, a.id, &tracks).await.unwrap();
+        assert!(PlaylistSourceRepository::tracks_synced(&p, a.id).await.unwrap());
+
+        PlaylistSourceRepository::clear_tracks(&p, a.id).await.unwrap();
+        assert!(!PlaylistSourceRepository::tracks_synced(&p, a.id).await.unwrap());
+
+        let deleted = PlaylistSourceRepository::delete_by_remote(&p, "netease", "106697785").await.unwrap();
+        assert!(deleted);
+        let found = PlaylistSourceRepository::find_by_remote(&p, "netease", "106697785").await.unwrap();
+        assert!(found.is_none());
     }
 }

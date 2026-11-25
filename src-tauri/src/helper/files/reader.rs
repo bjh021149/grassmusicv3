@@ -3,7 +3,7 @@ use std::{collections::HashSet, fs::{self}, path::{Path, PathBuf}};
 const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "wav", "aiff", "aif",
     "ogg", "opus", "m4a", "aac",
-    "dsf", "dff",
+    "dsf", "dff", "ape", "alac",
 ];
 
 // Insensible à la casse : « .FLAC » ou « .Mp3 » (vieux rips) étaient ignorés.

@@ -13,6 +13,7 @@ import { t, currentLocale } from "#lib/i18n";
 import { playlistStore } from "#lib/stores/playlist/playlist.store";
 import { settingsStore } from "#lib/stores/settings/settings.store";
 import { liked, likedCount } from "#lib/stores/playlist/like.store";
+import { neteaseUid } from "#lib/stores/netease/liked.store";
 import { recentCount } from "#lib/stores/recent/recent.store";
 import { popinStore } from "#lib/stores/ui/popin.store";
 import { viewMode } from "#lib/stores/ui/viewMode.store";
@@ -66,21 +67,33 @@ const cloudVisibles = $derived.by(() => {
 });
 const COULEURS = ["#16a34a", "#0ea5e9", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
 
-async function loadCloud(refresh = false) {
+async function loadCloud(forceSync = false) {
   try {
-    if (refresh) {
-      const uid = (() => { try { return localStorage.getItem("netease:uid") || "10934775"; } catch { return "10934775"; } })();
-      const r: any = await musicApi.syncNeteasePlaylists(uid);
-      cloud = Array.isArray(r?.sources) ? r.sources.filter((s: CloudPlaylist) => s.kind === "netease") : [];
-    } else {
-      const r: any = await musicApi.playlistSources("netease");
-      cloud = Array.isArray(r?.sources) ? r.sources.filter((s: CloudPlaylist) => s.kind === "netease") : [];
+    const uid = (() => {
+      const u = get(neteaseUid);
+      if (u) return String(u);
+      try { return localStorage.getItem("netease:uid") || "10934775"; } catch { return "10934775"; }
+    })();
+    const r: any = await musicApi.playlistSources("netease");
+    const localSources = Array.isArray(r?.sources) ? r.sources.filter((s: CloudPlaylist) => s.kind === "netease") : [];
+    if (localSources.length > 0) {
+      cloud = localSources;
     }
-  } catch {
-    cloud = [];
+    if (forceSync || localSources.length === 0) {
+      const syncRes: any = await musicApi.syncNeteasePlaylists(uid);
+      if (Array.isArray(syncRes?.sources)) {
+        cloud = syncRes.sources.filter((s: CloudPlaylist) => s.kind === "netease");
+      }
+    }
+  } catch (e) {
+    console.warn("[playlists] loadCloud failed:", e);
   }
 }
-onMount(() => void loadCloud());
+onMount(() => {
+  void playlistStore.init();
+  void liked.refresh();
+  void loadCloud();
+});
 
 async function toggleCloudPin(s: CloudPlaylist) {
   const next = s.pinned ? 0 : 1;
@@ -88,6 +101,27 @@ async function toggleCloudPin(s: CloudPlaylist) {
     await musicApi.playlistSourcePin(s.id, !!next);
     cloud = cloud.map((x) => (x.id === s.id ? { ...x, pinned: next } : x));
   } catch { /* 置顶失败不改本地状态，下次进页面自然回到库里的事实 */ }
+}
+
+let cloudMenu = $state<{ x: number; y: number; source: CloudPlaylist } | null>(null);
+
+async function handleUnsubscribeCloud(s: CloudPlaylist) {
+  if (!s.remote_id) return;
+  try {
+    await musicApi.playlistSubscribe(Number(s.remote_id), 2);
+    cloud = cloud.filter((x) => x.id !== s.id);
+    toasts.push({
+      type: "success",
+      title: "已取消收藏歌单",
+      message: s.name,
+    });
+  } catch (e: any) {
+    toasts.push({
+      type: "error",
+      title: "取消收藏失败",
+      message: typeof e === "string" ? e : (e?.message ?? "取消收藏失败"),
+    });
+  }
 }
 
 // ─── Filtres et tri (retenus d'une visite à l'autre) ───
@@ -295,7 +329,8 @@ const selectRecent = () =>
                         icone="material-symbols:album-rounded"
                         couvertures={cloudCover(s) ? [cloudCover(s) as string] : []}
                         epinglee={!!s.pinned}
-                        onepingler={() => void toggleCloudPin(s)} />
+                        onepingler={() => void toggleCloudPin(s)}
+                        onmenu={(x, y) => (cloudMenu = { x, y, source: s })} />
         {/each}
       </div>
       {#if playlists.length === 0}
@@ -307,4 +342,60 @@ const selectRecent = () =>
 
 {#if menu}
   <PlaylistContextMenu playlist={menu.playlist} x={menu.x} y={menu.y} onclose={() => (menu = null)} />
+{/if}
+
+{#if cloudMenu}
+  <button
+    type="button"
+    class="fixed inset-0 z-9998 cursor-default"
+    onclick={() => (cloudMenu = null)}
+    oncontextmenu={(e) => { e.preventDefault(); cloudMenu = null; }}
+    aria-label={$t("menu.close_menu")}
+  ></button>
+  <div
+    role="menu"
+    tabindex="-1"
+    oncontextmenu={(e) => e.preventDefault()}
+    class="fixed z-[9999] w-48 py-1.5
+           bg-(--rg-carte) dark:bg-(--rg-s2) 
+           border border-(--rg-bd) dark:border-[#2a312d]
+           rounded-xl shadow-[0_18px_40px_rgba(0,0,0,0.18)] dark:shadow-[0_18px_40px_rgba(0,0,0,0.6)] 
+           overflow-hidden"
+    style="left: {Math.min(cloudMenu.x, 800)}px; top: {Math.min(cloudMenu.y, 600)}px;"
+  >
+    <a
+      href={`/online/playlists/${cloudMenu.source.remote_id}`}
+      class="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left cursor-pointer
+             text-(--rg-tx) hover:bg-(--rg-hover) transition-colors"
+      onclick={() => (cloudMenu = null)}
+    >
+      <Icon icon="lucide:external-link" width="14" class="opacity-60" />
+      <span>查看详情</span>
+    </a>
+    <button
+      type="button"
+      class="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left cursor-pointer
+             text-(--rg-tx) hover:bg-(--rg-hover) transition-colors"
+      onclick={() => {
+        if (cloudMenu) void toggleCloudPin(cloudMenu.source);
+        cloudMenu = null;
+      }}
+    >
+      <Icon icon={cloudMenu.source.pinned ? "material-symbols:keep-off-outline-rounded" : "material-symbols:keep-rounded"} width="14" class="opacity-60" />
+      <span>{cloudMenu.source.pinned ? $t("sidebar.unpin") : $t("sidebar.pin")}</span>
+    </button>
+    <div class="h-px mx-2 my-1 bg-(--rg-bd) dark:bg-white/8"></div>
+    <button
+      type="button"
+      class="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left cursor-pointer
+             text-red-600 dark:text-red-400 hover:bg-red-500/15 transition-colors"
+      onclick={() => {
+        if (cloudMenu) void handleUnsubscribeCloud(cloudMenu.source);
+        cloudMenu = null;
+      }}
+    >
+      <Icon icon="material-symbols:bookmark-remove-outline-rounded" width="14" class="opacity-60" />
+      <span>取消收藏歌单</span>
+    </button>
+  </div>
 {/if}

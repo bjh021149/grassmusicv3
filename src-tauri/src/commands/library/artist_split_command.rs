@@ -69,7 +69,7 @@ pub async fn artist_check_report(state: State<'_, AppState>, run_id: Option<i64>
 #[tauri::command]
 pub async fn artist_rule_set(state: State<'_, AppState>, name: String, decision: String, parts: Vec<String>) -> Result<(), String> {
     if decision != artist_split::WHOLE && decision != artist_split::SPLIT {
-        return Err(format!("décision inconnue : {decision}"));
+        return Err(format!("Unknown decision: {decision} / 未知决策: {decision}"));
     }
     artist_split::set_rule(&state.pool, &name, &decision, &parts).await
 }

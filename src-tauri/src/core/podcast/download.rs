@@ -156,13 +156,15 @@ impl Download {
         let url = self.url.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let (Some(url), Some(total)) = (url, self.progress().1) else { return Ok(None) };
         let start = index * BLOCK;
-        let resp = match client()
+        let mut req = client()
             .get(&url)
+            .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .header(RANGE, format!("bytes={start}-{}", (start + BLOCK).min(total) - 1))
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-        {
+            .timeout(Duration::from_secs(20));
+        if url.contains("126.net") || url.contains("163.com") {
+            req = req.header(reqwest::header::REFERER, "https://music.163.com/");
+        }
+        let resp = match req.send().await {
             Ok(r) => r,
             // Serveur débordé : la suite viendra par le téléchargement.
             Err(e) => {
@@ -281,59 +283,202 @@ async fn fetch_into(dl: &Arc<Download>, url: &str) -> Result<(), String> {
     if let Some(dir) = dl.part.parent() {
         tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     }
-    // Pas de délai global : un épisode de deux heures peut mettre longtemps à venir.
-    let mut resp = client()
-        .get(url)
-        .timeout(Duration::from_secs(24 * 3600))
-        .send()
+
+    let user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    let is_netease = url.contains("126.net") || url.contains("163.com");
+
+    let mut current_url = url.to_string();
+    let mut expected_total: Option<u64> = None;
+    let mut attempts = 0;
+    const MAX_ATTEMPTS: usize = 5;
+
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&dl.part)
         .await
-        .map_err(|e| format!("fichier injoignable : {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("fichier refusé : HTTP {}", resp.status().as_u16()));
-    }
-    // Un serveur Subsonic répond aux erreurs en JSON ou XML, avec un statut 200.
-    let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-    if kind.contains("json") || kind.contains("xml") || kind.starts_with("text/html") {
-        let body = resp.text().await.unwrap_or_default();
-        let message = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| v.pointer("/subsonic-response/error/message").and_then(|m| m.as_str()).map(str::to_string));
-        return Err(message.unwrap_or_else(|| "le serveur n'a pas envoyé de fichier audio".into()));
-    }
-    let total = resp.content_length();
-    dl.update(|p| p.total = total);
-    *dl.url.lock().unwrap_or_else(|e| e.into_inner()) = Some(resp.url().to_string());
-    // Fin du fichier lue dès l'analyse (ID3v1/APE) : demandée avant le gros téléchargement.
-    if let Some(total) = total.filter(|&t| t > NEAR) {
-        let _ = tokio::time::timeout(Duration::from_secs(3), dl.fetch_block((total - 1) / BLOCK)).await;
-    }
-    let mut file = tokio::fs::File::create(&dl.part).await.map_err(|e| e.to_string())?;
-    loop {
+        .map_err(|e| e.to_string())?;
+
+    while attempts < MAX_ATTEMPTS {
         if dl.cancelled.load(Ordering::Relaxed) {
             return Err("téléchargement annulé".into());
         }
-        let chunk = tokio::time::timeout(STALL_TIMEOUT, resp.chunk())
-            .await
-            .map_err(|_| "téléchargement figé".to_string())?
-            .map_err(|e| format!("téléchargement interrompu : {e}"))?;
-        let Some(chunk) = chunk else { break };
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-        let n = chunk.len() as u64;
-        dl.update(|p| p.written += n);
+
+        let written = dl.progress().0;
+        if let Some(total) = expected_total {
+            if written >= total {
+                break;
+            }
+        }
+
+        let mut req = client()
+            .get(&current_url)
+            .header(reqwest::header::USER_AGENT, user_agent)
+            .timeout(Duration::from_secs(24 * 3600));
+
+        if is_netease {
+            req = req.header(reqwest::header::REFERER, "https://music.163.com/");
+        }
+
+        if written > 0 {
+            req = req.header(RANGE, format!("bytes={written}-"));
+        }
+
+        let mut resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                attempts += 1;
+                log::warn!("[téléchargement] tentative {attempts}/{MAX_ATTEMPTS} échouée pour {current_url}: {e}");
+                tokio::time::sleep(Duration::from_millis(500 * attempts as u64)).await;
+                continue;
+            }
+        };
+
+        let status = resp.status();
+        if written > 0 && status == StatusCode::RANGE_NOT_SATISFIABLE {
+            log::info!("[téléchargement] 416 Range Not Satisfiable, fichier déjà complet ({} octets)", written);
+            break;
+        }
+
+        if !status.is_success() {
+            attempts += 1;
+            log::warn!("[téléchargement] HTTP {} sur tentative {attempts}/{MAX_ATTEMPTS}", status);
+            tokio::time::sleep(Duration::from_millis(500 * attempts as u64)).await;
+            continue;
+        }
+
+        // Un serveur Subsonic répond aux erreurs en JSON ou XML, avec un statut 200.
+        if written == 0 {
+            let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+            if kind.contains("json") || kind.contains("xml") || kind.starts_with("text/html") {
+                let body = resp.text().await.unwrap_or_default();
+                let message = serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| v.pointer("/subsonic-response/error/message").and_then(|m| m.as_str()).map(str::to_string));
+                return Err(message.unwrap_or_else(|| "le serveur n'a pas envoyé de fichier audio".into()));
+            }
+        }
+
+        if expected_total.is_none() {
+            let total = if status == StatusCode::PARTIAL_CONTENT {
+                resp.headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.rsplit('/').next())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .or_else(|| resp.content_length().map(|l| l + written))
+            } else {
+                resp.content_length()
+            };
+            expected_total = total;
+            dl.update(|p| p.total = total);
+        }
+
+        current_url = resp.url().to_string();
+        *dl.url.lock().unwrap_or_else(|e| e.into_inner()) = Some(current_url.clone());
+
+        // Fin du fichier lue dès l'analyse (ID3v1/APE) : demandée avant le gros téléchargement.
+        if written == 0 {
+            if let Some(total) = expected_total.filter(|&t| t > NEAR) {
+                let _ = tokio::time::timeout(Duration::from_secs(3), dl.fetch_block((total - 1) / BLOCK)).await;
+            }
+        }
+
+        let mut chunk_stream_ok = true;
+        let mut since_flush: u64 = 0;
+
+        loop {
+            if dl.cancelled.load(Ordering::Relaxed) {
+                return Err("téléchargement annulé".into());
+            }
+
+            let chunk = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
+                Ok(Ok(Some(c))) => c,
+                Ok(Ok(None)) => {
+                    break;
+                }
+                Ok(Err(e)) => {
+                    log::warn!("[téléchargement] interruption chunk ({current_url}): {e}");
+                    chunk_stream_ok = false;
+                    break;
+                }
+                Err(_) => {
+                    log::warn!("[téléchargement] chunk figé ({current_url})");
+                    chunk_stream_ok = false;
+                    break;
+                }
+            };
+
+            if let Err(e) = file.write_all(&chunk).await {
+                return Err(format!("erreur écriture fichier: {e}"));
+            }
+
+            let n = chunk.len() as u64;
+            since_flush += n;
+            if since_flush >= 256 * 1024 {
+                let _ = file.flush().await;
+                since_flush = 0;
+            }
+            dl.update(|p| p.written += n);
+        }
+
+        let _ = file.flush().await;
+
+        let cur_written = dl.progress().0;
+        if let Some(total) = expected_total {
+            if cur_written >= total {
+                break;
+            } else {
+                log::info!("[téléchargement] reprise nécessaire : reçu {} sur {} octets", cur_written, total);
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                continue;
+            }
+        } else if chunk_stream_ok {
+            break;
+        } else {
+            attempts += 1;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     }
+
+    let written = dl.progress().0;
+    if let Some(total) = expected_total {
+        if written < total {
+            log::warn!("[téléchargement] flux interrompu avant la fin ({} / {} octets)", written, total);
+        }
+    }
+
     // Flux transcodé coupé net par le serveur : trop court pour le cache.
     let hint = dl.size_hint.load(Ordering::Relaxed);
-    let written = dl.progress().0;
-    if dl.progress().1.is_none() && hint > 0 && written < hint * 9 / 10 {
+    if expected_total.is_none() && hint > 0 && written < hint * 9 / 10 {
         return Err(format!("flux interrompu par le serveur ({} Ko sur ~{} Ko)", written / 1024, hint / 1024));
     }
-    file.flush().await.map_err(|e| e.to_string())?;
+
+    let _ = file.flush().await;
     drop(file);
-    tokio::fs::rename(&dl.part, &dl.path).await.map_err(|e| e.to_string())?;
+
+    // Marquer terminé dès maintenant pour que GrowingFile puisse lire la totalité
     dl.update(|p| {
         p.done = true;
         p.total = Some(p.written);
     });
+
+    // Renommer avec plusieurs tentatives en cas de verrouillage temporaire Windows (antivirus, etc.)
+    for attempt in 0..10 {
+        match tokio::fs::rename(&dl.part, &dl.path).await {
+            Ok(()) => break,
+            Err(e) => {
+                if attempt == 9 {
+                    log::warn!("[téléchargement] renommage {} -> {} différé : {e}", dl.part.display(), dl.path.display());
+                } else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -416,7 +561,30 @@ impl Read for GrowingFile {
         }
         let want = buf.len().min(ready.min(usize::MAX as u64) as usize);
         self.file.seek(SeekFrom::Start(self.pos))?;
-        let n = self.file.read(&mut buf[..want])?;
+        let mut n = self.file.read(&mut buf[..want])?;
+        if n == 0 && want > 0 {
+            for _ in 0..5 {
+                std::thread::sleep(Duration::from_millis(25));
+                if let Ok(mut f) = File::open(&self.dl.path).or_else(|_| File::open(&self.dl.part)) {
+                    if f.seek(SeekFrom::Start(self.pos)).is_ok() {
+                        if let Ok(m) = f.read(&mut buf[..want]) {
+                            if m > 0 {
+                                self.file = f;
+                                n = m;
+                                break;
+                            }
+                        }
+                    }
+                }
+                self.file.seek(SeekFrom::Start(self.pos))?;
+                if let Ok(m) = self.file.read(&mut buf[..want]) {
+                    if m > 0 {
+                        n = m;
+                        break;
+                    }
+                }
+            }
+        }
         self.pos += n as u64;
         Ok(n)
     }

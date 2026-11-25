@@ -21,6 +21,9 @@
   import { musicApi } from "#lib/services/musicapi";
   import { playNeteaseSongs, withNeteaseCovers, coverOf, artistOf, albumOf, type NeteaseSong } from "#lib/services/neteasePlay";
   import { withTimeout } from "#lib/helper/tools/asyncTools";
+  import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
+
+  let contextMenu = $state<{ track: any; x: number; y: number } | null>(null);
 
   let { query = $bindable('') }: { query?: string } = $props();
 
@@ -267,6 +270,23 @@
                    ? 'bg-green-500/10 dark:bg-green-500/15'
                    : 'hover:bg-neutral-50 dark:hover:bg-white/5'}"
           onclick={() => handleResultClick(result)}
+          oncontextmenu={(e) => {
+            if (result.result_type === "track") {
+              e.preventDefault();
+              contextMenu = {
+                x: e.clientX,
+                y: e.clientY,
+                track: {
+                  id: result.id,
+                  path: result.path,
+                  title: result.title,
+                  artist: result.subtitle,
+                  cover: result.thumbnail_path,
+                  library_id: result.library_id
+                }
+              };
+            }
+          }}
         >
           <!-- Thumbnail -->
           {#if result.thumbnail_path}
@@ -331,6 +351,21 @@
                    ? 'bg-green-500/10 dark:bg-green-500/15'
                    : 'hover:bg-neutral-50 dark:hover:bg-white/5'}"
           onclick={() => handleEntryClick({ kind: "online", song, index: i })}
+          oncontextmenu={(e) => {
+            e.preventDefault();
+            contextMenu = {
+              x: e.clientX,
+              y: e.clientY,
+              track: {
+                id: String(song.id),
+                path: `netease://${song.id}/${encodeURIComponent(song.name)}`,
+                title: song.name,
+                artist: artistOf(song),
+                album: albumOf(song),
+                cover: cover
+              }
+            };
+          }}
         >
           {#if cover}
             <img src={cover} alt="" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-neutral-100 dark:bg-neutral-800" />
@@ -376,3 +411,12 @@
     </div>
   {/if}
 </div>
+
+{#if contextMenu}
+  <TrackContextMenu
+    track={contextMenu.track}
+    x={contextMenu.x}
+    y={contextMenu.y}
+    onclose={() => (contextMenu = null)}
+  />
+{/if}

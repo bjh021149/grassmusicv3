@@ -9,6 +9,9 @@
   import { catalogApi } from "#lib/services/catalog";
   import KaraokeLyrics from "#lib/components/lyrics/KaraokeLyrics.svelte";
   import { playNeteaseSongs, withNeteaseCovers, coverOf } from "#lib/services/neteasePlay";
+  import TrackContextMenu from "#lib/components/ui/contextmenu/TrackContextMenu.svelte";
+
+  let contextMenu = $state<{ track: any; x: number; y: number } | null>(null);
 
   type Song = {
     id: number;
@@ -323,7 +326,26 @@
           {#each songs as s, i (s.id)}
             {@const mid = mediaIds[String(s.id)] ?? ""}
             {@const cover = coverOf(s)}
-            <div class="group grid grid-cols-[22px_48px_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2 rounded-xl transition-colors hover:bg-(--rg-hover)">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="group grid grid-cols-[22px_48px_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2 rounded-xl transition-colors hover:bg-(--rg-hover)"
+              oncontextmenu={(e) => {
+                e.preventDefault();
+                contextMenu = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  track: {
+                    id: String(s.id),
+                    path: `netease://${s.id}/${encodeURIComponent(s.name)}`,
+                    title: s.name,
+                    artist: artistOf(s),
+                    album: albumOf(s),
+                    duration: durationOf(s) / 1000,
+                    cover: cover
+                  }
+                };
+              }}
+            >
               <input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)}
                      aria-label={$t("online.select")} class="accent-(--rg-g) w-4 h-4 cursor-pointer" />
               {#if cover}
@@ -351,6 +373,25 @@
                 <button type="button" onclick={() => void syncOne(s)} disabled={syncing} title={$t("online.sync")} aria-label={$t("online.sync")}
                         class="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer text-(--rg-g) hover:bg-(--rg-gbg) disabled:opacity-50">
                   <Icon icon="material-symbols:cloud-upload-rounded" width="18" />
+                </button>
+                <button type="button" onclick={(e) => {
+                  e.stopPropagation();
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  contextMenu = {
+                    x: r.left,
+                    y: r.bottom,
+                    track: {
+                      id: String(s.id),
+                      path: `netease://${s.id}/${encodeURIComponent(s.name)}`,
+                      title: s.name,
+                      artist: artistOf(s),
+                      album: albumOf(s),
+                      duration: durationOf(s) / 1000,
+                      cover: cover
+                    }
+                  };
+                }} title="更多操作" class="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer text-(--rg-mu) hover:text-(--rg-tx) hover:bg-(--rg-s2)">
+                  <Icon icon="material-symbols:more-vert" width="18" />
                 </button>
               </div>
             </div>
@@ -454,3 +495,12 @@
     {/if}
   </div>
 </div>
+
+{#if contextMenu}
+  <TrackContextMenu
+    track={contextMenu.track}
+    x={contextMenu.x}
+    y={contextMenu.y}
+    onclose={() => (contextMenu = null)}
+  />
+{/if}

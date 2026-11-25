@@ -939,3 +939,17 @@ html, body {
   --sb-gbg: color-mix(in oklab, var(--acc-500) 18%, #0b0d0c);
   --sb-gbd: color-mix(in oklab, var(--acc-500) 30%, #0b0d0c);
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Apple 风格连续圆角 (squircle) — 专辑/歌单封面
+   连续曲率让转角比普通圆弧更饱满柔和。`corner-shape: squircle` 在 Chromium
+   139+ / 新版 WebView2 生效；旧内核自动回退为下面的普通圆角。阴影、描边、
+   overflow-hidden 都跟随形状绘制，不会像 clip-path 那样被裁掉。
+   ─────────────────────────────────────────────────────────────────────────── */
+/* 只改形状不动尺寸：各组件保留自己的 `rounded-*`，这里仅叠加连续曲率。
+   不支持 corner-shape 的旧内核下这个类完全无效果，视觉与改前一致。 */
+@supports (corner-shape: squircle) {
+  .squircle-cover {
+    corner-shape: squircle;
+  }
+}

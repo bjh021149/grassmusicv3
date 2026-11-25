@@ -47,7 +47,7 @@ pub(crate) fn sync_in_background(app: AppHandle, pool: sqlx::SqlitePool, library
 }
 
 async fn entry(state: &AppState, server_id: i64) -> Result<ServerEntry, String> {
-    let server = ServerRepository::find_one(&state.pool, server_id).await.map_err(db)?.ok_or("serveur inconnu")?;
+    let server = ServerRepository::find_one(&state.pool, server_id).await.map_err(db)?.ok_or("Unknown server / 未知服务器")?;
     let libraries = ServerRepository::libraries(&state.pool, server_id).await.map_err(db)?;
     Ok(ServerEntry { server, libraries })
 }
@@ -178,7 +178,7 @@ pub async fn server_folders(state: State<'_, AppState>, server_id: i64) -> Resul
 pub async fn server_add_libraries(app: AppHandle, state: State<'_, AppState>, server_id: i64, folder_ids: Vec<String>) -> Result<ServerEntry, String> {
     let current = entry(&state, server_id).await?;
     let before: Vec<i64> = current.libraries.iter().map(|l| l.id).collect();
-    let profil_id = profile_of(&state, server_id).await?.ok_or("serveur inconnu")?;
+    let profil_id = profile_of(&state, server_id).await?.ok_or("Unknown server / 未知服务器")?;
     let folders = saved_server(&state, server_id).await?.folders_by_id(&folder_ids).await?;
     create_libraries(&state, profil_id, server_id, &current.server.name, &folders).await?;
     let after = entry(&state, server_id).await?;
@@ -290,7 +290,7 @@ pub async fn server_set_transcode(state: State<'_, AppState>, server_id: i64, fo
     let transcode = match format.as_deref() {
         None => None,
         Some(f @ ("mp3" | "opus")) => Some((f, bitrate.unwrap_or(192).clamp(32, 320))),
-        Some(other) => return Err(format!("format inconnu : {other}")),
+        Some(other) => return Err(format!("Unknown format: {other} / 未知格式: {other}")),
     };
     ServerRepository::set_transcode(&state.pool, server_id, transcode).await.map_err(db)
 }

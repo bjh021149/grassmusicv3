@@ -28,6 +28,32 @@ pub fn is_netease(path: &str) -> bool {
     path.starts_with(NETEASE_SCHEME)
 }
 
+/// Préfixe des fichiers et morceaux provenant d'OpenList (AList) :
+/// `openlist:///path/to/song.flac` ou `openlist:///path/to/disc.flac#track=1&start=...`
+pub const OPENLIST_SCHEME: &str = "openlist://";
+
+pub fn is_openlist(path: &str) -> bool {
+    path.starts_with(OPENLIST_SCHEME)
+}
+
+/// Convertit un URI `openlist://` (avec ou sans fragment `#track=...`) en chemin absolu AList commençant par `/`.
+pub fn openlist_to_alist_path(uri: &str) -> Option<String> {
+    let clean = uri.split('#').next()?;
+    let stripped = clean.strip_prefix(OPENLIST_SCHEME)?;
+    let path = if stripped.starts_with('/') {
+        stripped.to_string()
+    } else {
+        format!("/{}", stripped)
+    };
+    Some(path)
+}
+
+/// Convertit un chemin AList en URI `openlist://`
+pub fn alist_to_openlist_uri(path: &str) -> String {
+    let norm = path.trim_start_matches('/');
+    format!("openlist:///{}", norm)
+}
+
 /// Source d'un morceau : 0 pour « Cet ordinateur », sinon l'id de son serveur.
 pub fn source_of(path: &str) -> i64 {
     path.strip_prefix(SCHEME).and_then(|r| r.split('/').next()?.parse().ok()).unwrap_or(0)
@@ -273,5 +299,20 @@ mod tests {
         assert!(raw.contains("/rest/stream?") && raw.contains("format=raw") && raw.contains("id=s1"));
         let mp3 = s.stream_url("s1", Some(("mp3", 192))).await.unwrap().to_string();
         assert!(mp3.contains("format=mp3") && mp3.contains("maxBitRate=192"));
+    }
+
+    #[test]
+    fn openlist_uri_conversions() {
+        assert!(is_openlist("openlist:///nas/music/song.flac"));
+        assert!(is_openlist("openlist:///nas/music/disc.flac#track=1&start=0"));
+        assert!(!is_openlist(r"C:\Music\song.flac"));
+        assert!(!is_openlist("remote://1/al/s1"));
+
+        assert_eq!(openlist_to_alist_path("openlist:///nas/music/song.flac"), Some("/nas/music/song.flac".to_string()));
+        assert_eq!(openlist_to_alist_path("openlist:///nas/music/disc.flac#track=1&start=0&end=200"), Some("/nas/music/disc.flac".to_string()));
+        assert_eq!(openlist_to_alist_path("openlist://nas/music/song.flac"), Some("/nas/music/song.flac".to_string()));
+
+        assert_eq!(alist_to_openlist_uri("/nas/music/song.flac"), "openlist:///nas/music/song.flac");
+        assert_eq!(alist_to_openlist_uri("nas/music/song.flac"), "openlist:///nas/music/song.flac");
     }
 }
